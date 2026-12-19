@@ -50,6 +50,25 @@ def test_cloudwatch_disabled_safe_noop():
     assert res["published"] is False
 
 
+def test_cloudwatch_enabled_mocked_and_health_snapshot(db_session):
+    cfg = load_settings({"APP_ENV": "TESTING", "CLOUDWATCH_ENABLED": "true"})
+    mock_cw = MagicMock()
+    cw = CloudWatchService(settings=cfg, client=mock_cw)
+    ok = cw.put_metric("PendingEmergencies", 4, dimensions={"Env": "TESTING"})
+    assert ok["published"] is True
+    assert ok["status"] == "PUBLISHED"
+    mock_cw.put_metric_data.assert_called_once()
+
+    mock_cw.put_metric_data.side_effect = RuntimeError("CW outage")
+    fail = cw.put_metric("PendingEmergencies", 4)
+    assert fail["published"] is False
+    assert fail["status"] == "FAILED"
+
+    snap = cw.get_health_snapshot()
+    assert snap["status"] == "healthy"
+    assert snap["database"]["status"] == "healthy"
+
+
 def test_strands_agent_read_only_and_admin_only(db_session, seeded_actors):
     admin = seeded_actors["admin"]
     cit1 = seeded_actors["citizen1"]
