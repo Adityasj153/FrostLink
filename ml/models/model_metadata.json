@@ -1,0 +1,696 @@
+{
+  "model_name": "Random Forest (d10)",
+  "artifact_path": "ml/models/cold_risk_model.joblib",
+  "trained_at_utc": "2026-12-19T16:04:19.160467+00:00",
+  "dataset": {
+    "source": "Open-Meteo ERA5 Historical Weather Archive (archive-api.open-meteo.com)",
+    "location": "New Delhi, India (28.6139, 77.2090)",
+    "date_range": "2016-01-01 to 2025-12-31 (hourly)",
+    "total_rows_after_cleaning": 87648,
+    "train_rows_2016_2022": 61368,
+    "test_rows_2023_2025": 26280,
+    "winter_test_rows_2023_2025": 8640
+  },
+  "feature_order": [
+    "temperature_c",
+    "wind_speed_ms",
+    "humidity_pct",
+    "wind_chill_c"
+  ],
+  "label_map": {
+    "0": "LOW",
+    "1": "MODERATE",
+    "2": "HIGH",
+    "3": "CRITICAL"
+  },
+  "target_definition": {
+    "horizon": "Minimum observed wind chill over the next 24 hours (t+1 .. t+24)",
+    "thresholds_c": {
+      "LOW": "> 10.0",
+      "MODERATE": "> 6.0 and <= 10.0",
+      "HIGH": "> 4.0 and <= 6.0",
+      "CRITICAL": "<= 4.0"
+    },
+    "rationale": "IMD-plains-inspired exposure thresholds for vulnerable outdoor communities."
+  },
+  "class_distribution": {
+    "train_2016_2022": {
+      "LOW": 52754,
+      "MODERATE": 4609,
+      "HIGH": 2729,
+      "CRITICAL": 1276
+    },
+    "test_2023_2025_all_year": {
+      "LOW": 22875,
+      "MODERATE": 2307,
+      "HIGH": 501,
+      "CRITICAL": 597
+    },
+    "test_2023_2025_winter": {
+      "LOW": 5287,
+      "MODERATE": 2255,
+      "HIGH": 501,
+      "CRITICAL": 597
+    }
+  },
+  "results": {
+    "Baseline (Most Frequent)": {
+      "all_year_test": {
+        "accuracy": 0.8704,
+        "macro_f1": 0.2327,
+        "weighted_f1": 0.8101,
+        "critical_precision": 0.0,
+        "critical_recall": 0.0,
+        "high_or_critical_recall": 0.0,
+        "per_class": {
+          "LOW": {
+            "precision": 0.8704,
+            "recall": 1.0,
+            "f1": 0.9307,
+            "support": 22875
+          },
+          "MODERATE": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 2307
+          },
+          "HIGH": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            22875,
+            0,
+            0,
+            0
+          ],
+          [
+            2307,
+            0,
+            0,
+            0
+          ],
+          [
+            501,
+            0,
+            0,
+            0
+          ],
+          [
+            597,
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      "winter_test": {
+        "accuracy": 0.6119,
+        "macro_f1": 0.1898,
+        "weighted_f1": 0.4646,
+        "critical_precision": 0.0,
+        "critical_recall": 0.0,
+        "high_or_critical_recall": 0.0,
+        "per_class": {
+          "LOW": {
+            "precision": 0.6119,
+            "recall": 1.0,
+            "f1": 0.7592,
+            "support": 5287
+          },
+          "MODERATE": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 2255
+          },
+          "HIGH": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            5287,
+            0,
+            0,
+            0
+          ],
+          [
+            2255,
+            0,
+            0,
+            0
+          ],
+          [
+            501,
+            0,
+            0,
+            0
+          ],
+          [
+            597,
+            0,
+            0,
+            0
+          ]
+        ]
+      }
+    },
+    "Logistic Regression": {
+      "all_year_test": {
+        "accuracy": 0.8782,
+        "macro_f1": 0.4187,
+        "weighted_f1": 0.865,
+        "critical_precision": 0.3015,
+        "critical_recall": 0.1692,
+        "high_or_critical_recall": 0.3953,
+        "per_class": {
+          "LOW": {
+            "precision": 0.9281,
+            "recall": 0.9736,
+            "f1": 0.9503,
+            "support": 22875
+          },
+          "MODERATE": {
+            "precision": 0.4668,
+            "recall": 0.2648,
+            "f1": 0.3379,
+            "support": 2307
+          },
+          "HIGH": {
+            "precision": 0.1516,
+            "recall": 0.1936,
+            "f1": 0.17,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.3015,
+            "recall": 0.1692,
+            "f1": 0.2167,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            22270,
+            368,
+            157,
+            80
+          ],
+          [
+            1392,
+            611,
+            172,
+            132
+          ],
+          [
+            208,
+            174,
+            97,
+            22
+          ],
+          [
+            126,
+            156,
+            214,
+            101
+          ]
+        ]
+      },
+      "winter_test": {
+        "accuracy": 0.648,
+        "macro_f1": 0.3902,
+        "weighted_f1": 0.6139,
+        "critical_precision": 0.329,
+        "critical_recall": 0.1692,
+        "high_or_critical_recall": 0.3953,
+        "per_class": {
+          "LOW": {
+            "precision": 0.7381,
+            "recall": 0.9073,
+            "f1": 0.814,
+            "support": 5287
+          },
+          "MODERATE": {
+            "precision": 0.484,
+            "recall": 0.2678,
+            "f1": 0.3448,
+            "support": 2255
+          },
+          "HIGH": {
+            "precision": 0.1655,
+            "recall": 0.1936,
+            "f1": 0.1785,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.329,
+            "recall": 0.1692,
+            "f1": 0.2235,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            4797,
+            314,
+            111,
+            65
+          ],
+          [
+            1368,
+            604,
+            164,
+            119
+          ],
+          [
+            208,
+            174,
+            97,
+            22
+          ],
+          [
+            126,
+            156,
+            214,
+            101
+          ]
+        ]
+      }
+    },
+    "HistGradientBoosting": {
+      "all_year_test": {
+        "accuracy": 0.883,
+        "macro_f1": 0.468,
+        "weighted_f1": 0.8721,
+        "critical_precision": 0.4317,
+        "critical_recall": 0.3283,
+        "high_or_critical_recall": 0.4454,
+        "per_class": {
+          "LOW": {
+            "precision": 0.9312,
+            "recall": 0.9715,
+            "f1": 0.9509,
+            "support": 22875
+          },
+          "MODERATE": {
+            "precision": 0.4836,
+            "recall": 0.3008,
+            "f1": 0.3709,
+            "support": 2307
+          },
+          "HIGH": {
+            "precision": 0.1733,
+            "recall": 0.1816,
+            "f1": 0.1774,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.4317,
+            "recall": 0.3283,
+            "f1": 0.373,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            22223,
+            450,
+            121,
+            81
+          ],
+          [
+            1325,
+            694,
+            162,
+            126
+          ],
+          [
+            195,
+            164,
+            91,
+            51
+          ],
+          [
+            123,
+            127,
+            151,
+            196
+          ]
+        ]
+      },
+      "winter_test": {
+        "accuracy": 0.66,
+        "macro_f1": 0.4389,
+        "weighted_f1": 0.6336,
+        "critical_precision": 0.4485,
+        "critical_recall": 0.3283,
+        "high_or_critical_recall": 0.4454,
+        "per_class": {
+          "LOW": {
+            "precision": 0.7459,
+            "recall": 0.8937,
+            "f1": 0.8131,
+            "support": 5287
+          },
+          "MODERATE": {
+            "precision": 0.5011,
+            "recall": 0.306,
+            "f1": 0.38,
+            "support": 2255
+          },
+          "HIGH": {
+            "precision": 0.1853,
+            "recall": 0.1816,
+            "f1": 0.1835,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.4485,
+            "recall": 0.3283,
+            "f1": 0.3791,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            4725,
+            396,
+            93,
+            73
+          ],
+          [
+            1292,
+            690,
+            156,
+            117
+          ],
+          [
+            195,
+            164,
+            91,
+            51
+          ],
+          [
+            123,
+            127,
+            151,
+            196
+          ]
+        ]
+      }
+    },
+    "HistGradientBoosting (Mild Weights)": {
+      "all_year_test": {
+        "accuracy": 0.8635,
+        "macro_f1": 0.4578,
+        "weighted_f1": 0.8675,
+        "critical_precision": 0.328,
+        "critical_recall": 0.4104,
+        "high_or_critical_recall": 0.5246,
+        "per_class": {
+          "LOW": {
+            "precision": 0.9494,
+            "recall": 0.9417,
+            "f1": 0.9455,
+            "support": 22875
+          },
+          "MODERATE": {
+            "precision": 0.4195,
+            "recall": 0.3511,
+            "f1": 0.3823,
+            "support": 2307
+          },
+          "HIGH": {
+            "precision": 0.1075,
+            "recall": 0.1956,
+            "f1": 0.1387,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.328,
+            "recall": 0.4104,
+            "f1": 0.3646,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            21541,
+            765,
+            376,
+            193
+          ],
+          [
+            983,
+            810,
+            276,
+            238
+          ],
+          [
+            105,
+            227,
+            98,
+            71
+          ],
+          [
+            61,
+            129,
+            162,
+            245
+          ]
+        ]
+      },
+      "winter_test": {
+        "accuracy": 0.6194,
+        "macro_f1": 0.4298,
+        "weighted_f1": 0.6227,
+        "critical_precision": 0.354,
+        "critical_recall": 0.4104,
+        "high_or_critical_recall": 0.5246,
+        "per_class": {
+          "LOW": {
+            "precision": 0.788,
+            "recall": 0.7944,
+            "f1": 0.7912,
+            "support": 5287
+          },
+          "MODERATE": {
+            "precision": 0.4435,
+            "recall": 0.3588,
+            "f1": 0.3967,
+            "support": 2255
+          },
+          "HIGH": {
+            "precision": 0.1234,
+            "recall": 0.1956,
+            "f1": 0.1514,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.354,
+            "recall": 0.4104,
+            "f1": 0.3801,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            4200,
+            659,
+            270,
+            158
+          ],
+          [
+            964,
+            809,
+            264,
+            218
+          ],
+          [
+            105,
+            227,
+            98,
+            71
+          ],
+          [
+            61,
+            129,
+            162,
+            245
+          ]
+        ]
+      }
+    },
+    "Random Forest (d10)": {
+      "all_year_test": {
+        "accuracy": 0.8916,
+        "macro_f1": 0.4873,
+        "weighted_f1": 0.8771,
+        "critical_precision": 0.5244,
+        "critical_recall": 0.3065,
+        "high_or_critical_recall": 0.4381,
+        "per_class": {
+          "LOW": {
+            "precision": 0.9281,
+            "recall": 0.9817,
+            "f1": 0.9541,
+            "support": 22875
+          },
+          "MODERATE": {
+            "precision": 0.5446,
+            "recall": 0.2939,
+            "f1": 0.3818,
+            "support": 2307
+          },
+          "HIGH": {
+            "precision": 0.2295,
+            "recall": 0.2236,
+            "f1": 0.2265,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.5244,
+            "recall": 0.3065,
+            "f1": 0.3869,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            22457,
+            296,
+            75,
+            47
+          ],
+          [
+            1395,
+            678,
+            143,
+            91
+          ],
+          [
+            197,
+            164,
+            112,
+            28
+          ],
+          [
+            149,
+            107,
+            158,
+            183
+          ]
+        ]
+      },
+      "winter_test": {
+        "accuracy": 0.6819,
+        "macro_f1": 0.4606,
+        "weighted_f1": 0.648,
+        "critical_precision": 0.5545,
+        "critical_recall": 0.3065,
+        "high_or_critical_recall": 0.4381,
+        "per_class": {
+          "LOW": {
+            "precision": 0.7425,
+            "recall": 0.9304,
+            "f1": 0.8259,
+            "support": 5287
+          },
+          "MODERATE": {
+            "precision": 0.5567,
+            "recall": 0.3007,
+            "f1": 0.3904,
+            "support": 2255
+          },
+          "HIGH": {
+            "precision": 0.2398,
+            "recall": 0.2236,
+            "f1": 0.2314,
+            "support": 501
+          },
+          "CRITICAL": {
+            "precision": 0.5545,
+            "recall": 0.3065,
+            "f1": 0.3948,
+            "support": 597
+          }
+        },
+        "confusion_matrix": [
+          [
+            4919,
+            269,
+            58,
+            41
+          ],
+          [
+            1360,
+            678,
+            139,
+            78
+          ],
+          [
+            197,
+            164,
+            112,
+            28
+          ],
+          [
+            149,
+            107,
+            158,
+            183
+          ]
+        ]
+      }
+    }
+  },
+  "sanity_checks": [
+    {
+      "scenario": "Severe Delhi night (2.5\u00b0C, 5.5 m/s, 88%)",
+      "predicted_label": "CRITICAL",
+      "confidence": 0.9518
+    },
+    {
+      "scenario": "Chilly fog morning (6.5\u00b0C, 3.0 m/s, 85%)",
+      "predicted_label": "CRITICAL",
+      "confidence": 0.8077
+    },
+    {
+      "scenario": "Mild winter afternoon (16.0\u00b0C, 2.0 m/s, 45%)",
+      "predicted_label": "LOW",
+      "confidence": 0.5755
+    },
+    {
+      "scenario": "Summer afternoon (36.0\u00b0C, 3.0 m/s, 35%)",
+      "predicted_label": "LOW",
+      "confidence": 1.0
+    }
+  ],
+  "limitations": [
+    "Trained on a single city (New Delhi ERA5 grid cell); retraining/validation is required before use in other climates or mountainous regions.",
+    "Uses only the 4 features defined by the backend ML contract (temperature_c, wind_speed_ms, humidity_pct, wind_chill_c); adding hour-of-day, pressure, or lag features in a v2 contract would likely improve diurnal forecasting.",
+    "Labels are derived from future observed wind chill using IMD-plains-inspired thresholds, not official IMD cold-wave bulletin declarations.",
+    "Decision support only \u2014 never present predictions as official meteorological warnings."
+  ]
+}
