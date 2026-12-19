@@ -188,3 +188,57 @@ def test_double_assignment_prevented(db_session, seeded_actors):
             notify_volunteer=False,
             session=db_session,
         )
+
+
+def test_list_emergencies_filters_scoping_and_waiting_time_ranking(db_session, seeded_actors):
+    from datetime import timedelta
+
+    from backend.database.models import EmergencyRequest
+    from backend.utils.helpers import utc_now
+
+    admin = seeded_actors["admin"]
+    cit1 = seeded_actors["citizen1"]
+    vol1 = seeded_actors["vol1"]
+    vol_u1 = seeded_actors["vol_user1"]
+
+    r_new = create_emergency(
+        citizen_id=cit1.id,
+        latitude=28.61,
+        longitude=77.21,
+        description="Fresh moderate request.",
+        severity=3,
+        people_count=1,
+        vulnerable_person=False,
+        notify_admin=False,
+        session=db_session,
+    )
+    r_old = create_emergency(
+        citizen_id=cit1.id,
+        latitude=28.61,
+        longitude=77.21,
+        description="Older moderate request waiting long.",
+        severity=3,
+        people_count=1,
+        vulnerable_person=False,
+        notify_admin=False,
+        session=db_session,
+    )
+    # Age r_old by 3 hours so waiting-time contribution boosts it above r_new
+    orm_old = db_session.get(EmergencyRequest, r_old["id"])
+    orm_old.created_at = utc_now() - timedelta(hours=3)
+    db_session.flush()
+
+    ranked = list_emergencies(
+        actor=admin,
+        status=EmergencyStatus.PENDING,
+        recalculate_waiting_time=True,
+        session=db_session,
+    )
+    assert [r["id"] for r in ranked] == [r_old["id"], r_new["id"]]
+    assert ranked[0]["priority_score"] > ranked[1]["priority_score"]
+
+    # Assign r_new to vol1 and verify volunteer scoping
+    assign_volunteer(r_new["id"], vol1.id, actor=admin, notify_volunteer=False, session=db_session)
+    vol_tasks = list_emergencies(actor=vol_u1, session=db_session)
+    assert [r["id"] for r in vol_tasks] == [r_new["id"]]
+    assert len(list_emergencies(actor=admin, status=EmergencyStatus.ASSIGNED, session=db_session)) == 1
