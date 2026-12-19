@@ -27,12 +27,6 @@ from utils.ui import (
     status_pill,
 )
 
-st.set_page_config(
-    page_title="Citizen Portal • FrostLink",
-    page_icon="🆘",
-    layout="wide",
-)
-
 user = render_sidebar()
 actor = get_session_actor()
 

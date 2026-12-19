@@ -20,12 +20,6 @@ from utils.ui import (
     status_pill,
 )
 
-st.set_page_config(
-    page_title="Weather & ML Risk • FrostLink",
-    page_icon="🌡️",
-    layout="wide",
-)
-
 render_sidebar()
 render_page_header(
     "Weather & Cold-Wave ML Risk",

@@ -32,6 +32,19 @@ FROSTLINK_CSS = """
     section[data-testid="stSidebar"] hr {
         border-color: rgba(148, 163, 184, 0.25);
     }
+    section[data-testid="stSidebar"] button {
+        background-color: rgba(255, 255, 255, 0.12) !important;
+        border: 1px solid rgba(148, 163, 184, 0.40) !important;
+        color: #FFFFFF !important;
+    }
+    section[data-testid="stSidebar"] button:hover {
+        background-color: rgba(56, 189, 248, 0.25) !important;
+        border-color: #38BDF8 !important;
+    }
+    section[data-testid="stSidebar"] code {
+        background-color: rgba(255, 255, 255, 0.14) !important;
+        color: #BAE6FD !important;
+    }
 
     /* Brand mark in sidebar */
     .fl-brand {
@@ -270,15 +283,12 @@ def inject_theme() -> None:
 
 
 def render_sidebar() -> dict | None:
-    """Render shared FrostLink sidebar wired to real backend auth & DB status."""
-    from utils.backend_client import bootstrap_database, db_health, get_session_user_dict, logout_user
+    """Render shared FrostLink sidebar wired to real backend auth."""
+    from utils.backend_client import bootstrap_database, get_session_user_dict, logout_user
 
     inject_theme()
     bootstrap_database()
     user = get_session_user_dict()
-    health = db_health()
-    dialect = str(health.get("dialect", "unknown")).upper()
-    is_healthy = health.get("status") == "healthy"
 
     with st.sidebar:
         st.markdown(
@@ -302,19 +312,25 @@ def render_sidebar() -> dict | None:
                 st.toast("Signed out.", icon="👋")
                 st.rerun()
         else:
-            st.info("Not signed in yet. Open **Home** (`app.py`) to sign in or register.")
-
-        st.divider()
-        db_icon = "🟢" if is_healthy else "🔴"
-        st.markdown(
-            f"""
-            <div style="font-size:0.78rem; color:#CBD5E1; line-height:1.55;">
-                <strong style="color:#7DD3FC;">Backend Status:</strong> {db_icon} Live ({html.escape(dialect)})<br/>
-                <span style="color:#94A3B8;">Connected directly to <code>backend/services/*</code> &amp; <code>ml/models/</code>.</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            st.markdown(
+                """
+                <div style="
+                    background: rgba(56, 189, 248, 0.16);
+                    border: 1px solid rgba(125, 211, 252, 0.55);
+                    border-left: 4px solid #38BDF8;
+                    border-radius: 10px;
+                    padding: 0.7rem 0.85rem;
+                    font-size: 0.84rem;
+                    line-height: 1.45;
+                    color: #F0F9FF !important;
+                    margin-bottom: 0.65rem;
+                ">
+                    Not signed in yet.<br/>
+                    Open <strong style="color:#FFFFFF !important;">Home</strong> to sign in or register.
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
         st.markdown(
             """
