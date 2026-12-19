@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  FrostLink supporting AWS resources (private S3 bucket for emergency evidence
+  photos, CloudWatch log group, and least-privilege IAM policy).
+  Note: Core application runs on EC2 + Amazon RDS PostgreSQL (not duplicated in Lambda).
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+  MediaBucketName:
+    Type: String
+    Description: Globally unique private S3 bucket name for emergency photographs.
+
+Resources:
+  EmergencyMediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref MediaBucketName
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 3
+
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/frostlink/${EnvironmentName}/backend"
+      RetentionInDays: 30
+
+  AppLeastPrivilegePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "FrostLinkAppPolicy-${EnvironmentName}"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: S3EmergencyMediaAccess
+            Effect: Allow
+            Action:
+              - s3:PutObject
+              - s3:GetObject
+            Resource: !Sub "${EmergencyMediaBucket.Arn}/emergencies/*"
+          - Sid: CloudWatchLogsWrite
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !GetAtt BackendLogGroup.Arn
+          - Sid: CloudWatchMetricsWrite
+            Effect: Allow
+            Action:
+              - cloudwatch:PutMetricData
+            Resource: "*"
+            Condition:
+              StringEquals:
+                cloudwatch:namespace: FrostLink/EmergencyOps
+
+Outputs:
+  MediaBucketArn:
+    Description: ARN of the private S3 media bucket
+    Value: !GetAtt EmergencyMediaBucket.Arn
+  LogGroupName:
+    Description: CloudWatch log group for FrostLink backend
+    Value: !Ref BackendLogGroup
+  LeastPrivilegePolicyArn:
+    Description: IAM managed policy to attach to the EC2 instance role
+    Value: !Ref AppLeastPrivilegePolicy

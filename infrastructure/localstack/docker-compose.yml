@@ -1,0 +1,13 @@
+# LocalStack configuration for local AWS S3 testing (Docker / Finch compatible)
+services:
+  localstack:
+    image: localstack/localstack:3.8
+    container_name: frostlink-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3,cloudwatch,logs
+      - DEFAULT_REGION=ap-south-1
+      - DEBUG=0
+    volumes:
+      - "./init-s3.sh:/etc/localstack/init/ready.d/init-s3.sh:ro"
