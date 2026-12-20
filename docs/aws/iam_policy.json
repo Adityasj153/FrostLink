@@ -1,0 +1,45 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "FrostLinkStagingS3ObjectsOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::REPLACE_WITH_UNIQUE_STAGING_BUCKET/emergencies/*"
+    },
+    {
+      "Sid": "FrostLinkCloudWatchLogsWrite",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:DescribeLogStreams"
+      ],
+      "Resource": "arn:aws:logs:ap-south-1:REPLACE_WITH_ACCOUNT_ID:log-group:/frostlink/backend:*"
+    },
+    {
+      "Sid": "FrostLinkCloudWatchLogsDescribeGroup",
+      "Effect": "Allow",
+      "Action": [
+        "logs:DescribeLogGroups"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "FrostLinkCloudWatchCustomMetrics",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:PutMetricData"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "cloudwatch:namespace": "FrostLink/EmergencyOps"
+        }
+      }
+    }
+  ]
+}
