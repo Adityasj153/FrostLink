@@ -10,7 +10,6 @@ from backend.services.notification_service import (
     notify_assigned_volunteer,
     send_email_alert,
     send_emergency_notification,
-    send_telegram_alert,
 )
 
 
@@ -143,137 +142,6 @@ def test_notification_disabled_never_initializes_client():
         mock_cls.assert_not_called()
 
 
-def test_telegram_disabled_never_calls_http():
-    cfg = load_settings(
-        {
-            "APP_ENV": "TESTING",
-            "TELEGRAM_ENABLED": "false",
-            "TELEGRAM_BOT_TOKEN": "123:SECRET_TOKEN",
-            "TELEGRAM_ADMIN_CHAT_ID": "999999",
-        }
-    )
-    with patch("backend.services.notification_service.requests.post") as mock_post:
-        res = send_telegram_alert("Test alert", settings=cfg)
-        assert res["sent"] is False
-        assert res["status"] == "SKIPPED"
-        mock_post.assert_not_called()
-
-
-def test_telegram_unconfigured_when_token_or_chat_missing():
-    cfg_no_token = load_settings(
-        {
-            "APP_ENV": "TESTING",
-            "TELEGRAM_ENABLED": "true",
-            "TELEGRAM_BOT_TOKEN": "",
-            "TELEGRAM_ADMIN_CHAT_ID": "999999",
-        }
-    )
-    res = send_telegram_alert("Test alert", settings=cfg_no_token)
-    assert res["sent"] is False
-    assert res["status"] == "UNCONFIGURED"
-
-    cfg_no_chat = load_settings(
-        {
-            "APP_ENV": "TESTING",
-            "TELEGRAM_ENABLED": "true",
-            "TELEGRAM_BOT_TOKEN": "123:SECRET_TOKEN",
-            "TELEGRAM_ADMIN_CHAT_ID": "",
-        }
-    )
-    res2 = send_telegram_alert("Test alert", settings=cfg_no_chat)
-    assert res2["sent"] is False
-    assert res2["status"] == "SKIPPED"
-
-
-def test_telegram_volunteer_dispatch_success_includes_map_and_escapes_html():
-    cfg = load_settings(
-        {
-            "APP_ENV": "TESTING",
-            "TWILIO_ENABLED": "false",
-            "TELEGRAM_ENABLED": "true",
-            "TELEGRAM_BOT_TOKEN": "123:SECRET_TOKEN",
-            "TELEGRAM_VOLUNTEER_CHAT_ID": "777888",
-        }
-    )
-    mock_resp = MagicMock(status_code=200)
-    mock_resp.json.return_value = {"ok": True, "result": {"message_id": 42}}
-
-    with patch("backend.services.notification_service.requests.post", return_value=mock_resp) as mock_post:
-        res = notify_assigned_volunteer("+910000000001", "ER-<9>", "CRITICAL", 28.6139, 77.2090, settings=cfg)
-        assert res["sent"] is True
-        assert res["status"] == "SENT"
-        assert res["message_id"] == 42
-        assert res["channels"]["telegram"]["sent"] is True
-
-        sent_json = mock_post.call_args.kwargs["json"]
-        assert sent_json["chat_id"] == "777888"
-        assert "openstreetmap.org" in sent_json["text"]
-        assert "ER-&lt;9&gt;" in sent_json["text"]
-
-
-def test_telegram_error_never_leaks_bot_token():
-    import requests as req_lib
-
-    secret_token = "987654:SUPER_SECRET_BOT_TOKEN"
-    cfg = load_settings(
-        {
-            "APP_ENV": "TESTING",
-            "TELEGRAM_ENABLED": "true",
-            "TELEGRAM_BOT_TOKEN": secret_token,
-            "TELEGRAM_ADMIN_CHAT_ID": "111222",
-        }
-    )
-
-    bad_resp = MagicMock(status_code=401)
-    bad_resp.json.return_value = {"ok": False, "description": f"Unauthorized for {secret_token}"}
-    with patch("backend.services.notification_service.requests.post", return_value=bad_resp):
-        res = send_telegram_alert("Hello", settings=cfg)
-        assert res["sent"] is False
-        assert res["status"] == "FAILED"
-        assert secret_token not in res["reason"]
-        assert "[REDACTED]" in res["reason"]
-
-    with patch(
-        "backend.services.notification_service.requests.post",
-        side_effect=req_lib.ConnectionError(f"failed https://api.telegram.org/bot{secret_token}/sendMessage"),
-    ):
-        res2 = send_telegram_alert("Hello", settings=cfg)
-        assert res2["sent"] is False
-        assert res2["status"] == "FAILED"
-        assert secret_token not in res2["reason"]
-
-
-def test_multichannel_succeeds_when_twilio_fails_and_telegram_succeeds():
-    cfg = load_settings(
-        {
-            "APP_ENV": "TESTING",
-            "TWILIO_ENABLED": "true",
-            "TWILIO_ACCOUNT_SID": "ACtest",
-            "TWILIO_AUTH_TOKEN": "token",
-            "TWILIO_FROM_NUMBER": "+15550000001",
-            "ADMIN_ALERT_PHONE": "+910000000099",
-            "TELEGRAM_ENABLED": "true",
-            "TELEGRAM_BOT_TOKEN": "123:TOKEN",
-            "TELEGRAM_ADMIN_CHAT_ID": "555666",
-        }
-    )
-    mock_twilio = MagicMock()
-    mock_twilio.messages.create.side_effect = RuntimeError("Geo permission blocked")
-
-    mock_tg = MagicMock(status_code=200)
-    mock_tg.json.return_value = {"ok": True, "result": {"message_id": 101}}
-
-    with (
-        patch("twilio.rest.Client", return_value=mock_twilio),
-        patch("backend.services.notification_service.requests.post", return_value=mock_tg),
-    ):
-        res = notify_administrator("ER-99", 95, "CRITICAL", settings=cfg)
-        assert res["sent"] is True
-        assert res["status"] == "SENT"
-        assert res["channels"]["twilio"]["status"] == "FAILED"
-        assert res["channels"]["telegram"]["status"] == "SENT"
-
-
 def test_email_disabled_and_unconfigured():
     cfg_off = load_settings(
         {
@@ -307,7 +175,6 @@ def test_email_volunteer_dispatch_success_and_map_link():
         {
             "APP_ENV": "TESTING",
             "TWILIO_ENABLED": "false",
-            "TELEGRAM_ENABLED": "false",
             "EMAIL_ENABLED": "true",
             "SMTP_HOST": "smtp.gmail.com",
             "SMTP_PORT": "587",
