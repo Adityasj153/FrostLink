@@ -283,8 +283,13 @@ def inject_theme() -> None:
 
 
 def render_sidebar() -> dict | None:
-    """Render shared FrostLink sidebar wired to real backend auth."""
-    from utils.backend_client import bootstrap_database, get_session_user_dict, logout_user
+    """Render shared FrostLink sidebar wired to real backend auth & unread alerts."""
+    from utils.backend_client import (
+        bootstrap_database,
+        get_session_user_dict,
+        get_unread_notification_count,
+        logout_user,
+    )
 
     inject_theme()
     bootstrap_database()
@@ -305,8 +310,17 @@ def render_sidebar() -> dict | None:
         )
 
         if user:
+            unread = get_unread_notification_count(user["id"])
+            badge_html = (
+                f'<div style="background:rgba(239,68,68,0.24);border:1px solid rgba(248,113,113,0.55);'
+                f'color:#FEE2E2 !important;border-radius:8px;padding:0.32rem 0.65rem;font-size:0.8rem;'
+                f'font-weight:700;margin:0.45rem 0 0.55rem 0;">🔔 {unread} unread notification(s)</div>'
+                if unread > 0
+                else '<div style="color:#93C5FD !important;font-size:0.78rem;margin:0.35rem 0 0.5rem 0;">🔔 All caught up</div>'
+            )
             st.markdown(f"**{html.escape(user['full_name'])}**")
             st.caption(f"{user['email']} • `{user['role']}`")
+            st.markdown(badge_html, unsafe_allow_html=True)
             if st.button("Sign Out", use_container_width=True, key="sidebar_logout_btn"):
                 logout_user()
                 st.toast("Signed out.", icon="👋")
