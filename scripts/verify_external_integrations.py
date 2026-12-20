@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from backend.aws.s3_service import S3StorageService
 from backend.config.settings import get_settings
 from backend.database.connection import init_db
-from backend.services.notification_service import _send_twilio_sms
+from backend.services.notification_service import _send_twilio_sms, send_email_alert
 from backend.services.weather_service import fetch_weather_observation
 
 
@@ -44,6 +44,11 @@ def check_config() -> int:
     print(f"TWILIO_AUTH_TOKEN (legacy):  {_status(bool(cfg.twilio_auth_token))}")
     print(f"TWILIO_FROM_NUMBER:          {_status(bool(cfg.twilio_from_number))}")
     print(f"ADMIN_ALERT_PHONE:           {_status(bool(cfg.admin_alert_phone))}")
+    print(f"EMAIL_ENABLED:               {cfg.email_enabled}")
+    print(f"SMTP_HOST:                   {cfg.smtp_host}:{cfg.smtp_port} (tls={cfg.smtp_use_tls})")
+    print(f"SMTP_USERNAME:               {_status(bool(cfg.smtp_username))}")
+    print(f"SMTP_PASSWORD:               {_status(bool(cfg.smtp_password))}")
+    print(f"ADMIN_ALERT_EMAIL:           {_status(bool(cfg.admin_alert_email))}")
     print(f"AWS_REGION:                  {cfg.aws_region}")
     print(f"AWS_ENDPOINT_URL set?:       {_status(bool(cfg.aws_endpoint_url))}")
     print(f"AWS_S3_BUCKET:               {cfg.aws_s3_bucket}")
@@ -82,7 +87,31 @@ def check_twilio(send_to: str | None, confirm_sms: bool) -> int:
         print(f"TWILIO: CONFIG OK ({mode}; dry-run; pass both --send-sms-to and --confirm-sms to send a real SMS)")
         return 0
     res = _send_twilio_sms(send_to, "[FrostLink Staging Smoke Test] Integration verification message.", cfg)
-    print(f"TWILIO SMS: status={res.get('status')} sent={res.get('sent')}")
+    reason = f" reason={res.get('reason')}" if res.get("reason") else ""
+    print(f"TWILIO SMS: status={res.get('status')} sent={res.get('sent')}{reason}")
+    return 0 if res.get("sent") else 1
+
+
+def check_email(email_to: str | None, confirm: bool) -> int:
+    cfg = get_settings()
+    if not cfg.email_enabled:
+        print("EMAIL: SKIPPED (EMAIL_ENABLED is false)")
+        return 0
+    target = email_to or cfg.admin_alert_email
+    if not (cfg.smtp_host and cfg.smtp_username and cfg.smtp_password and target):
+        print("EMAIL: FAILED (missing SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD, or recipient email)")
+        return 1
+    if not confirm:
+        print("EMAIL: CONFIG OK (dry-run; pass --confirm-email to send one test email)")
+        return 0
+    res = send_email_alert(
+        to_email=target,
+        subject="[FrostLink Smoke Test] Email Notification Integration",
+        message="This is a FrostLink smoke test confirming SMTP email alerts are working.",
+        settings=cfg,
+    )
+    reason = f" reason={res.get('reason')}" if res.get("reason") else ""
+    print(f"EMAIL ALERT: status={res.get('status')} sent={res.get('sent')}{reason}")
     return 0 if res.get("sent") else 1
 
 
@@ -157,11 +186,16 @@ def main() -> int:
     parser.add_argument("--verify-twilio-auth", action="store_true", help="Read-only Twilio API Key check via incoming_phone_numbers (no SMS)")
     parser.add_argument("--send-sms-to", type=str, default=None, help="Authorized test destination number (E.164)")
     parser.add_argument("--confirm-sms", action="store_true", help="Explicitly authorize sending one real SMS")
+    parser.add_argument("--email", action="store_true", help="Validate SMTP email config (dry-run by default)")
+    parser.add_argument("--email-to", type=str, default=None, help="Override recipient email address for smoke test")
+    parser.add_argument("--confirm-email", action="store_true", help="Explicitly authorize sending one real test email")
     parser.add_argument("--s3", action="store_true", help="Run synthetic S3 upload/get/presigned/cleanup smoke test")
     args = parser.parse_args()
 
     rc = 0
-    if args.config or not any([args.openweather, args.twilio, args.verify_twilio_auth, args.s3]):
+    if args.config or not any(
+        [args.openweather, args.twilio, args.verify_twilio_auth, args.email, args.s3]
+    ):
         rc |= check_config()
     if args.openweather:
         rc |= check_openweather(args.lat, args.lon)
@@ -169,6 +203,8 @@ def main() -> int:
         rc |= check_twilio(args.send_sms_to, args.confirm_sms)
     if args.verify_twilio_auth:
         rc |= verify_twilio_auth()
+    if args.email:
+        rc |= check_email(args.email_to, args.confirm_email)
     if args.s3:
         rc |= check_s3()
     return rc
