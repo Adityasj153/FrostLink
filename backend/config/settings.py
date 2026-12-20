@@ -88,6 +88,8 @@ class Settings:
     # Twilio
     twilio_enabled: bool = False
     twilio_account_sid: str = ""
+    twilio_api_key: str = ""
+    twilio_api_secret: str = ""
     twilio_auth_token: str = ""
     twilio_from_number: str = ""
     admin_alert_phone: str = ""
@@ -214,6 +216,8 @@ def load_settings(env_override: dict[str, str] | None = None) -> Settings:
         weather_cache_ttl_seconds=_as_int(env.get("WEATHER_CACHE_TTL_SECONDS"), 600),
         twilio_enabled=_as_bool(env.get("TWILIO_ENABLED"), False),
         twilio_account_sid=(env.get("TWILIO_ACCOUNT_SID") or "").strip(),
+        twilio_api_key=(env.get("TWILIO_API_KEY") or "").strip(),
+        twilio_api_secret=(env.get("TWILIO_API_SECRET") or "").strip(),
         twilio_auth_token=(env.get("TWILIO_AUTH_TOKEN") or "").strip(),
         twilio_from_number=(env.get("TWILIO_FROM_NUMBER") or "").strip(),
         admin_alert_phone=(env.get("ADMIN_ALERT_PHONE") or "").strip(),
