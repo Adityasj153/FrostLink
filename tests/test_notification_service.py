@@ -6,6 +6,11 @@ from unittest.mock import MagicMock, patch
 
 from backend.config.settings import load_settings
 from backend.services.notification_service import (
+    create_in_app_notification,
+    get_unread_notification_count,
+    list_notifications_for_user,
+    mark_all_notifications_read,
+    mark_notification_read,
     notify_administrator,
     notify_assigned_volunteer,
     send_email_alert,
@@ -230,3 +235,69 @@ def test_email_failure_redacts_smtp_password():
         assert res["status"] == "FAILED"
         assert secret_pw not in res["reason"]
         assert "[REDACTED]" in res["reason"]
+
+
+def test_in_app_notifications_lifecycle_and_ownership(db_session):
+    import pytest
+
+    from backend.authentication.auth_service import register_user
+    from backend.database.models import User
+    from backend.services.emergency_service import (
+        assign_volunteer,
+        create_emergency,
+        update_emergency_status,
+    )
+    from backend.services.volunteer_service import register_volunteer
+
+    admin_dict = register_user("Admin User", "adm_ntf@test.local", "AdminPass!123", role="ADMIN", session=db_session)
+    cit_dict = register_user("Citizen User", "cit_ntf@test.local", "CitizenPass!123", role="CITIZEN", session=db_session)
+    vol_u_dict = register_user("Vol User", "vol_ntf@test.local", "VolPass!123", role="VOLUNTEER", session=db_session)
+    vol = register_volunteer(vol_u_dict["id"], 28.61, 77.21, skills=["first_aid"], session=db_session)
+
+    admin = db_session.get(User, admin_dict["id"])
+    vol_actor = db_session.get(User, vol_u_dict["id"])
+
+    # 1. Citizen creates emergency -> Citizen + Admin get in-app alerts
+    req = create_emergency(
+        citizen_id=cit_dict["id"],
+        latitude=28.6139,
+        longitude=77.2090,
+        description="Elderly person stranded near metro gate in freezing fog.",
+        people_count=2,
+        severity=5,
+        vulnerable_person=True,
+        notify_admin=True,
+        session=db_session,
+    )
+    assert get_unread_notification_count(admin_dict["id"], session=db_session) == 1
+    assert get_unread_notification_count(cit_dict["id"], session=db_session) == 1
+    admin_ntf = list_notifications_for_user(admin_dict["id"], session=db_session)[0]
+    assert admin_ntf["level"] == "CRITICAL"
+    assert admin_ntf["request_id"] == req["id"]
+
+    # Ownership check: citizen cannot mark admin's notification as read
+    with pytest.raises(PermissionError):
+        mark_notification_read(admin_ntf["id"], cit_dict["id"], session=db_session)
+
+    # Admin marks read
+    mark_notification_read(admin_ntf["id"], admin_dict["id"], session=db_session)
+    assert get_unread_notification_count(admin_dict["id"], session=db_session) == 0
+
+    # 2. Admin assigns volunteer -> Volunteer + Citizen get alerts
+    assign_volunteer(req["id"], vol["id"], actor=admin, notify_volunteer=True, session=db_session)
+    assert get_unread_notification_count(vol_u_dict["id"], session=db_session) == 1
+    assert get_unread_notification_count(cit_dict["id"], session=db_session) == 2
+
+    # 3. Volunteer updates status -> Citizen gets alert
+    update_emergency_status(req["id"], "IN_PROGRESS", actor=vol_actor, note="En route now", session=db_session)
+    assert get_unread_notification_count(cit_dict["id"], session=db_session) == 3
+
+    # Mark all read for citizen
+    marked = mark_all_notifications_read(cit_dict["id"], session=db_session)
+    assert marked == 3
+    assert get_unread_notification_count(cit_dict["id"], session=db_session) == 0
+
+    # Direct helper works cleanly too
+    custom = create_in_app_notification(admin_dict["id"], "Low Stock", "Blankets low", level="WARNING", session=db_session)
+    assert custom["level"] == "WARNING"
+    assert get_unread_notification_count(admin_dict["id"], session=db_session) == 1

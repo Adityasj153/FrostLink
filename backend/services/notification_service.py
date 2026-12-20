@@ -10,10 +10,147 @@ import smtplib
 from email.message import EmailMessage
 from typing import Any
 
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
 from backend.config.logging_config import get_logger
 from backend.config.settings import Settings, get_settings
+from backend.database.connection import session_scope
+from backend.database.models import Notification, User, UserRole
+from backend.utils.helpers import ensure_utc
 
 logger = get_logger("services.notification_service")
+
+
+def _serialize_notification(row: Notification) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "user_id": row.user_id,
+        "request_id": row.request_id,
+        "title": row.title,
+        "message": row.message,
+        "level": row.level,
+        "channel": row.channel,
+        "delivery_status": row.delivery_status,
+        "is_read": bool(row.is_read),
+        "created_at": ensure_utc(row.created_at).isoformat(),
+    }
+
+
+def create_in_app_notification(
+    user_id: str,
+    title: str,
+    message: str,
+    level: str = "INFO",
+    request_id: str | None = None,
+    channel: str = "IN_APP",
+    delivery_status: str = "DELIVERED",
+    session: Session | None = None,
+) -> dict[str, Any]:
+    """Persist an in-app notification visible inside the user's FrostLink inbox."""
+    clean_level = str(level or "INFO").strip().upper()
+    if clean_level not in {"INFO", "WARNING", "CRITICAL"}:
+        clean_level = "INFO"
+
+    with session_scope(session) as db:
+        row = Notification(
+            user_id=user_id,
+            request_id=request_id,
+            title=str(title).strip()[:160],
+            message=str(message).strip(),
+            level=clean_level,
+            channel=str(channel or "IN_APP").strip().upper()[:24],
+            delivery_status=str(delivery_status or "DELIVERED").strip().upper()[:24],
+            is_read=False,
+        )
+        db.add(row)
+        db.flush()
+        return _serialize_notification(row)
+
+
+def notify_admins_in_app(
+    title: str,
+    message: str,
+    level: str = "INFO",
+    request_id: str | None = None,
+    session: Session | None = None,
+) -> list[dict[str, Any]]:
+    """Create an in-app notification for every active ADMIN user."""
+    created: list[dict[str, Any]] = []
+    with session_scope(session) as db:
+        admin_ids = db.scalars(
+            select(User.id).where(User.role == UserRole.ADMIN, User.is_active.is_(True))
+        ).all()
+        for admin_id in admin_ids:
+            created.append(
+                create_in_app_notification(
+                    user_id=admin_id,
+                    title=title,
+                    message=message,
+                    level=level,
+                    request_id=request_id,
+                    channel="IN_APP",
+                    delivery_status="DELIVERED",
+                    session=db,
+                )
+            )
+    return created
+
+
+def list_notifications_for_user(
+    user_id: str,
+    unread_only: bool = False,
+    limit: int = 50,
+    session: Session | None = None,
+) -> list[dict[str, Any]]:
+    """Return newest-first in-app notifications scoped to a single user."""
+    with session_scope(session) as db:
+        stmt = select(Notification).where(Notification.user_id == user_id)
+        if unread_only:
+            stmt = stmt.where(Notification.is_read.is_(False))
+        stmt = stmt.order_by(Notification.created_at.desc()).limit(max(1, min(limit, 200)))
+        rows = db.scalars(stmt).all()
+        return [_serialize_notification(row) for row in rows]
+
+
+def get_unread_notification_count(user_id: str, session: Session | None = None) -> int:
+    """Return count of unread in-app notifications for a user."""
+    with session_scope(session) as db:
+        count = db.scalar(
+            select(func.count(Notification.id)).where(
+                Notification.user_id == user_id,
+                Notification.is_read.is_(False),
+            )
+        )
+        return int(count or 0)
+
+
+def mark_notification_read(
+    notification_id: str,
+    user_id: str,
+    session: Session | None = None,
+) -> dict[str, Any]:
+    """Mark one notification as read, enforcing record ownership."""
+    with session_scope(session) as db:
+        row = db.get(Notification, notification_id)
+        if row is None:
+            raise LookupError(f"Notification '{notification_id}' not found.")
+        if row.user_id != user_id:
+            raise PermissionError("You may only update your own notifications.")
+        row.is_read = True
+        db.flush()
+        return _serialize_notification(row)
+
+
+def mark_all_notifications_read(user_id: str, session: Session | None = None) -> int:
+    """Mark all unread notifications for a user as read and return updated count."""
+    with session_scope(session) as db:
+        res = db.execute(
+            update(Notification)
+            .where(Notification.user_id == user_id, Notification.is_read.is_(False))
+            .values(is_read=True)
+        )
+        return int(res.rowcount or 0)
 
 
 def _send_twilio_sms(to_number: str, message: str, cfg: Settings) -> dict[str, Any]:

@@ -295,3 +295,30 @@ class WeatherObservationCache(Base):
     data_source: Mapped[str] = mapped_column(String(32), nullable=False, default="OBSERVED")
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class Notification(Base):
+    """Persistent in-app notification inbox record visible inside the FrostLink UI."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        Index("ix_notifications_user_read_created", "user_id", "is_read", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("NTF"))
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    request_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("emergency_requests.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    level: Mapped[str] = mapped_column(String(24), nullable=False, default="INFO")
+    channel: Mapped[str] = mapped_column(String(24), nullable=False, default="IN_APP")
+    delivery_status: Mapped[str] = mapped_column(String(24), nullable=False, default="DELIVERED")
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    def __repr__(self) -> str:
+        return f"<Notification id={self.id} user_id={self.user_id} level={self.level} read={self.is_read}>"

@@ -37,6 +37,12 @@ from backend.services.inventory_service import (
     identify_resource_shortages,
     upsert_inventory,
 )
+from backend.services.notification_service import (
+    get_unread_notification_count,
+    list_notifications_for_user,
+    mark_all_notifications_read,
+    mark_notification_read,
+)
 from backend.services.shelter_service import (
     create_shelter,
     find_nearby_shelters,
@@ -265,14 +271,18 @@ __all__ = [
     "get_session_user_dict",
     "get_shelter_inventory",
     "get_shelters",
+    "get_unread_notification_count",
     "get_volunteer_profile_for_user",
     "get_volunteer_tasks",
     "get_weather_risk",
     "identify_resource_shortages",
     "list_all_volunteers",
     "list_emergencies",
+    "list_notifications_for_user",
     "login_user",
     "logout_user",
+    "mark_all_notifications_read",
+    "mark_notification_read",
     "priority_label_from_score",
     "recommend_volunteers",
     "register_volunteer",
