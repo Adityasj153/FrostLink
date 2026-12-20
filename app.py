@@ -6,11 +6,11 @@ import streamlit as st
 
 from utils.backend_client import (
     AuthenticationError,
-    SYNTHETIC_DEMO_ACCOUNTS,
     bootstrap_database,
     db_health,
     emergencies_for_map,
     get_dashboard_analytics,
+    get_session_actor,
     get_shelters,
     get_weather_risk,
     list_emergencies,
@@ -125,9 +125,6 @@ def render_home() -> None:
                             st.rerun()
                         except (AuthenticationError, ValueError) as exc:
                             st.error(str(exc))
-                with st.expander("Synthetic dev seed accounts (local testing)"):
-                    for acc in SYNTHETIC_DEMO_ACCOUNTS:
-                        st.markdown(f"- **{acc['role']}**: `{acc['email']}` / `{acc['password']}`")
 
             with tab_reg:
                 with st.form("register_form"):
@@ -149,16 +146,19 @@ def render_home() -> None:
 
     with map_col:
         st.subheader("Live Operations Map (Leaflet + OpenStreetMap)")
+        actor = get_session_actor()
         show_s = st.toggle("Show Shelters", value=True, key="home_s")
-        show_e = st.toggle("Show Active Emergencies", value=True, key="home_e")
+        show_e = st.toggle("Show Active Emergencies", value=bool(actor), key="home_e", disabled=(actor is None))
+        if actor is None:
+            st.caption("Sign in to view role-scoped emergency locations on the map.")
         shelters = get_shelters(active_only=True) if show_s else []
         active_em = (
             [
                 e
-                for e in list_emergencies(actor=None, recalculate_waiting_time=True, limit=100)
+                for e in list_emergencies(actor=actor, recalculate_waiting_time=True, limit=100)
                 if e["status"] in {"PENDING", "ASSIGNED", "IN_PROGRESS"}
             ]
-            if show_e
+            if (show_e and actor is not None)
             else []
         )
         render_leaflet_map(
