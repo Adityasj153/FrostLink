@@ -101,6 +101,16 @@ class Settings:
     telegram_volunteer_chat_id: str = ""
     telegram_api_base_url: str = "https://api.telegram.org"
 
+    # Email / SMTP (universal alert channel via Python stdlib smtplib)
+    email_enabled: bool = False
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_use_tls: bool = True
+    smtp_username: str = ""
+    smtp_password: str = ""
+    email_from_address: str = ""
+    admin_alert_email: str = ""
+
     # AWS
     aws_region: str = "ap-south-1"
     aws_endpoint_url: str | None = None
@@ -235,6 +245,14 @@ def load_settings(env_override: dict[str, str] | None = None) -> Settings:
         telegram_api_base_url=(
             env.get("TELEGRAM_API_BASE_URL") or "https://api.telegram.org"
         ).strip().rstrip("/"),
+        email_enabled=_as_bool(env.get("EMAIL_ENABLED"), False),
+        smtp_host=(env.get("SMTP_HOST") or "smtp.gmail.com").strip(),
+        smtp_port=_as_int(env.get("SMTP_PORT"), 587),
+        smtp_use_tls=_as_bool(env.get("SMTP_USE_TLS"), True),
+        smtp_username=(env.get("SMTP_USERNAME") or "").strip(),
+        smtp_password=(env.get("SMTP_PASSWORD") or "").strip(),
+        email_from_address=(env.get("EMAIL_FROM_ADDRESS") or env.get("SMTP_USERNAME") or "").strip(),
+        admin_alert_email=(env.get("ADMIN_ALERT_EMAIL") or "").strip(),
         aws_region=(env.get("AWS_REGION") or "ap-south-1").strip(),
         aws_endpoint_url=endpoint,
         aws_s3_bucket=(env.get("AWS_S3_BUCKET") or "frostlink-emergency-media-dev").strip(),

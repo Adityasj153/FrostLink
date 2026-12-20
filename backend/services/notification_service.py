@@ -1,12 +1,14 @@
-"""Multi-channel notification service: Twilio SMS + Telegram Bot API.
+"""Multi-channel notification service: Email (SMTP), Telegram Bot API, and Twilio SMS.
 
-Both channels fail gracefully and never expose API keys, auth tokens, or bot
-tokens in logs or returned error reasons.
+All channels fail gracefully and never expose API keys, auth tokens, SMTP
+passwords, or bot tokens in logs or returned error reasons.
 """
 
 from __future__ import annotations
 
 import html
+import smtplib
+from email.message import EmailMessage
 from typing import Any
 
 import requests
@@ -103,7 +105,6 @@ def _send_telegram_message(
             timeout=10,
         )
         if resp.status_code != 200:
-            # Never log URL (contains bot token) or raw response bodies blindly
             err_desc = f"HTTP {resp.status_code}"
             try:
                 body = resp.json()
@@ -132,12 +133,74 @@ def _send_telegram_message(
         )
         return {"sent": True, "status": "SENT", "message_id": msg_id}
     except requests.RequestException as exc:
-        # Log exception class only — never raw exception text containing URL/token
         logger.error(
             "Telegram network failure",
             extra={"event": "notification.failed", "channel": "telegram", "error_type": type(exc).__name__},
         )
         return {"sent": False, "status": "FAILED", "reason": f"Network error ({type(exc).__name__})."}
+
+
+def _send_email_alert(
+    to_email: str,
+    subject: str,
+    body_text: str,
+    cfg: Settings,
+) -> dict[str, Any]:
+    """Send a notification email via SMTP without leaking SMTP credentials."""
+    if not cfg.email_enabled:
+        logger.info(
+            "Email disabled; notification skipped",
+            extra={"event": "notification.skipped", "channel": "email", "reason": "EMAIL_ENABLED=false"},
+        )
+        return {"sent": False, "status": "SKIPPED", "reason": "Email notifications are disabled."}
+
+    from_addr = (cfg.email_from_address or cfg.smtp_username or "").strip()
+    if not (cfg.smtp_host and cfg.smtp_username and cfg.smtp_password and from_addr):
+        logger.warning(
+            "SMTP credentials missing; skipping email send",
+            extra={"event": "notification.unconfigured", "channel": "email"},
+        )
+        return {
+            "sent": False,
+            "status": "UNCONFIGURED",
+            "reason": "Missing SMTP configuration (SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD).",
+        }
+
+    recipient = (to_email or "").strip()
+    if not recipient or "@" not in recipient:
+        return {"sent": False, "status": "SKIPPED", "reason": "Valid recipient email not provided."}
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = from_addr
+    msg["To"] = recipient
+    msg.set_content(body_text)
+
+    try:
+        if cfg.smtp_port == 465 and not cfg.smtp_use_tls:
+            with smtplib.SMTP_SSL(cfg.smtp_host, cfg.smtp_port, timeout=12) as server:
+                server.login(cfg.smtp_username, cfg.smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=12) as server:
+                server.ehlo()
+                if cfg.smtp_use_tls:
+                    server.starttls()
+                    server.ehlo()
+                server.login(cfg.smtp_username, cfg.smtp_password)
+                server.send_message(msg)
+        logger.info(
+            "Email notification dispatched",
+            extra={"event": "notification.sent", "channel": "email"},
+        )
+        return {"sent": True, "status": "SENT"}
+    except Exception as exc:
+        safe_err = str(exc).replace(cfg.smtp_password, "[REDACTED]") if cfg.smtp_password else str(exc)
+        logger.error(
+            "Email dispatch failed",
+            extra={"event": "notification.failed", "channel": "email", "error_type": type(exc).__name__},
+        )
+        return {"sent": False, "status": "FAILED", "reason": f"{type(exc).__name__}: {safe_err}"}
 
 
 def _osm_map_link(latitude: float, longitude: float) -> str:
@@ -147,15 +210,16 @@ def _osm_map_link(latitude: float, longitude: float) -> str:
 def _combine_results(
     twilio_res: dict[str, Any],
     telegram_res: dict[str, Any],
+    email_res: dict[str, Any],
     cfg: Settings,
 ) -> dict[str, Any]:
-    """Return a backwards-compatible result dict combining Twilio and Telegram outcomes."""
-    if not cfg.telegram_enabled:
-        # Preserve exact legacy Twilio return contract when Telegram is disabled
+    """Return a backwards-compatible result dict combining all enabled channels."""
+    if not cfg.telegram_enabled and not cfg.email_enabled:
+        # Preserve exact legacy Twilio return contract when only Twilio is used
         return twilio_res
 
-    channels = {"twilio": twilio_res, "telegram": telegram_res}
-    if telegram_res.get("sent") or twilio_res.get("sent"):
+    channels = {"twilio": twilio_res, "telegram": telegram_res, "email": email_res}
+    if email_res.get("sent") or telegram_res.get("sent") or twilio_res.get("sent"):
         result: dict[str, Any] = {"sent": True, "status": "SENT", "channels": channels}
         if twilio_res.get("sid"):
             result["sid"] = twilio_res["sid"]
@@ -163,8 +227,13 @@ def _combine_results(
             result["message_id"] = telegram_res["message_id"]
         return result
 
-    # Neither channel sent — prefer Telegram status if Twilio is disabled
-    primary = telegram_res if not cfg.twilio_enabled else twilio_res
+    # No channel succeeded — pick the most relevant enabled channel's failure reason
+    if cfg.email_enabled:
+        primary = email_res
+    elif cfg.telegram_enabled:
+        primary = telegram_res
+    else:
+        primary = twilio_res
     return {
         "sent": False,
         "status": primary.get("status", "FAILED"),
@@ -184,6 +253,21 @@ def send_telegram_alert(
     return _send_telegram_message(target, html.escape(message), cfg)
 
 
+def send_email_alert(
+    to_email: str,
+    subject: str,
+    message: str,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Send a plain-text alert email directly via configured SMTP server."""
+    cfg = settings or get_settings()
+    return _send_email_alert(to_email, subject, message, cfg)
+
+
+def _disabled_stub(channel: str) -> dict[str, Any]:
+    return {"sent": False, "status": "SKIPPED", "reason": f"{channel} notifications are disabled."}
+
+
 def send_emergency_notification(
     to_phone: str,
     request_id: str,
@@ -191,8 +275,9 @@ def send_emergency_notification(
     description: str,
     settings: Settings | None = None,
     telegram_chat_id: str | None = None,
+    to_email: str | None = None,
 ) -> dict[str, Any]:
-    """Send a generic emergency alert via Twilio SMS and/or Telegram Bot API."""
+    """Send a generic emergency alert via Email, Telegram, and/or Twilio SMS."""
     cfg = settings or get_settings()
     sms_body = f"[FrostLink {priority_level}] Emergency {request_id}: {description[:120]}"
     twilio_res = _send_twilio_sms(to_phone, sms_body, cfg)
@@ -203,12 +288,19 @@ def send_emergency_notification(
         f"{html.escape(str(description)[:500])}"
     )
     target_chat = telegram_chat_id if telegram_chat_id is not None else cfg.telegram_admin_chat_id
-    telegram_res = _send_telegram_message(target_chat, tg_body, cfg) if cfg.telegram_enabled else {
-        "sent": False,
-        "status": "SKIPPED",
-        "reason": "Telegram notifications are disabled.",
-    }
-    return _combine_results(twilio_res, telegram_res, cfg)
+    telegram_res = _send_telegram_message(target_chat, tg_body, cfg) if cfg.telegram_enabled else _disabled_stub("Telegram")
+
+    email_subject = f"[FrostLink {priority_level}] Emergency Request {request_id}"
+    email_body = (
+        f"FrostLink Emergency Alert ({priority_level})\n\n"
+        f"Request ID: {request_id}\n"
+        f"Details: {description}\n\n"
+        f"This is an automated decision-support alert from FrostLink."
+    )
+    target_email = to_email if to_email is not None else cfg.admin_alert_email
+    email_res = _send_email_alert(target_email, email_subject, email_body, cfg) if cfg.email_enabled else _disabled_stub("Email")
+
+    return _combine_results(twilio_res, telegram_res, email_res, cfg)
 
 
 def notify_assigned_volunteer(
@@ -219,6 +311,7 @@ def notify_assigned_volunteer(
     longitude: float,
     settings: Settings | None = None,
     telegram_chat_id: str | None = None,
+    volunteer_email: str | None = None,
 ) -> dict[str, Any]:
     """Notify a volunteer that an emergency task has been assigned to them."""
     cfg = settings or get_settings()
@@ -237,12 +330,24 @@ def notify_assigned_volunteer(
         f"Please update your mission status when en route."
     )
     target_chat = telegram_chat_id if telegram_chat_id is not None else cfg.telegram_volunteer_chat_id
-    telegram_res = _send_telegram_message(target_chat, tg_body, cfg) if cfg.telegram_enabled else {
-        "sent": False,
-        "status": "SKIPPED",
-        "reason": "Telegram notifications are disabled.",
-    }
-    return _combine_results(twilio_res, telegram_res, cfg)
+    telegram_res = _send_telegram_message(target_chat, tg_body, cfg) if cfg.telegram_enabled else _disabled_stub("Telegram")
+
+    email_subject = f"[FrostLink Task] Assigned {request_id} ({priority_level})"
+    email_body = (
+        f"You have been assigned to a FrostLink emergency request.\n\n"
+        f"Request ID: {request_id}\n"
+        f"Priority: {priority_level}\n"
+        f"Coordinates: ({latitude:.4f}, {longitude:.4f})\n"
+        f"Map: {map_url}\n\n"
+        f"Please sign in to FrostLink (Volunteer Hub) and update your status when en route."
+    )
+    email_res = (
+        _send_email_alert(volunteer_email or "", email_subject, email_body, cfg)
+        if cfg.email_enabled
+        else _disabled_stub("Email")
+    )
+
+    return _combine_results(twilio_res, telegram_res, email_res, cfg)
 
 
 def notify_administrator(
@@ -251,8 +356,9 @@ def notify_administrator(
     priority_level: str,
     settings: Settings | None = None,
     telegram_chat_id: str | None = None,
+    admin_email: str | None = None,
 ) -> dict[str, Any]:
-    """Alert the configured administrator via Twilio SMS and/or Telegram Bot API."""
+    """Alert the configured administrator via Email, Telegram, and/or Twilio SMS."""
     cfg = settings or get_settings()
     sms_body = (
         f"[FrostLink Admin Alert] Request {request_id} requires attention "
@@ -267,9 +373,16 @@ def notify_administrator(
         f"Open the Admin Command Center to assign a volunteer."
     )
     target_chat = telegram_chat_id if telegram_chat_id is not None else cfg.telegram_admin_chat_id
-    telegram_res = _send_telegram_message(target_chat, tg_body, cfg) if cfg.telegram_enabled else {
-        "sent": False,
-        "status": "SKIPPED",
-        "reason": "Telegram notifications are disabled.",
-    }
-    return _combine_results(twilio_res, telegram_res, cfg)
+    telegram_res = _send_telegram_message(target_chat, tg_body, cfg) if cfg.telegram_enabled else _disabled_stub("Telegram")
+
+    email_subject = f"[FrostLink Admin Alert] {request_id} — Priority {priority_score}/100 ({priority_level})"
+    email_body = (
+        f"A new FrostLink emergency request requires coordinator attention.\n\n"
+        f"Request ID: {request_id}\n"
+        f"Priority Score: {priority_score}/100 ({priority_level})\n\n"
+        f"Open the FrostLink Admin Command Center to review and assign a volunteer."
+    )
+    target_email = admin_email if admin_email is not None else cfg.admin_alert_email
+    email_res = _send_email_alert(target_email, email_subject, email_body, cfg) if cfg.email_enabled else _disabled_stub("Email")
+
+    return _combine_results(twilio_res, telegram_res, email_res, cfg)

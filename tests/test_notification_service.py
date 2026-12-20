@@ -8,6 +8,7 @@ from backend.config.settings import load_settings
 from backend.services.notification_service import (
     notify_administrator,
     notify_assigned_volunteer,
+    send_email_alert,
     send_emergency_notification,
     send_telegram_alert,
 )
@@ -271,3 +272,94 @@ def test_multichannel_succeeds_when_twilio_fails_and_telegram_succeeds():
         assert res["status"] == "SENT"
         assert res["channels"]["twilio"]["status"] == "FAILED"
         assert res["channels"]["telegram"]["status"] == "SENT"
+
+
+def test_email_disabled_and_unconfigured():
+    cfg_off = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "EMAIL_ENABLED": "false",
+            "SMTP_USERNAME": "bot@example.com",
+            "SMTP_PASSWORD": "secret",
+        }
+    )
+    with patch("backend.services.notification_service.smtplib.SMTP") as mock_smtp:
+        res = send_email_alert("admin@example.com", "Subj", "Body", settings=cfg_off)
+        assert res["sent"] is False
+        assert res["status"] == "SKIPPED"
+        mock_smtp.assert_not_called()
+
+    cfg_missing = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "EMAIL_ENABLED": "true",
+            "SMTP_USERNAME": "",
+            "SMTP_PASSWORD": "",
+        }
+    )
+    res2 = send_email_alert("admin@example.com", "Subj", "Body", settings=cfg_missing)
+    assert res2["sent"] is False
+    assert res2["status"] == "UNCONFIGURED"
+
+
+def test_email_volunteer_dispatch_success_and_map_link():
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "false",
+            "TELEGRAM_ENABLED": "false",
+            "EMAIL_ENABLED": "true",
+            "SMTP_HOST": "smtp.gmail.com",
+            "SMTP_PORT": "587",
+            "SMTP_USE_TLS": "true",
+            "SMTP_USERNAME": "frostlink@example.com",
+            "SMTP_PASSWORD": "app-password-secret",
+        }
+    )
+    mock_server = MagicMock()
+    mock_ctx = MagicMock()
+    mock_ctx.__enter__.return_value = mock_server
+
+    with patch("backend.services.notification_service.smtplib.SMTP", return_value=mock_ctx) as mock_smtp:
+        res = notify_assigned_volunteer(
+            volunteer_phone=None,
+            volunteer_email="vol1@example.com",
+            request_id="ER-55",
+            priority_level="CRITICAL",
+            latitude=28.6139,
+            longitude=77.2090,
+            settings=cfg,
+        )
+        assert res["sent"] is True
+        assert res["status"] == "SENT"
+        assert res["channels"]["email"]["status"] == "SENT"
+        mock_smtp.assert_called_once_with("smtp.gmail.com", 587, timeout=12)
+        mock_server.starttls.assert_called_once()
+        mock_server.login.assert_called_once_with("frostlink@example.com", "app-password-secret")
+        sent_msg = mock_server.send_message.call_args.args[0]
+        assert sent_msg["To"] == "vol1@example.com"
+        assert "ER-55" in sent_msg["Subject"]
+        assert "openstreetmap.org" in sent_msg.get_content()
+
+
+def test_email_failure_redacts_smtp_password():
+    secret_pw = "MY_SUPER_SECRET_APP_PW"
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "EMAIL_ENABLED": "true",
+            "SMTP_USERNAME": "frostlink@example.com",
+            "SMTP_PASSWORD": secret_pw,
+        }
+    )
+    mock_server = MagicMock()
+    mock_server.login.side_effect = RuntimeError(f"Auth rejected for {secret_pw}")
+    mock_ctx = MagicMock()
+    mock_ctx.__enter__.return_value = mock_server
+
+    with patch("backend.services.notification_service.smtplib.SMTP", return_value=mock_ctx):
+        res = send_email_alert("admin@example.com", "Test", "Body", settings=cfg)
+        assert res["sent"] is False
+        assert res["status"] == "FAILED"
+        assert secret_pw not in res["reason"]
+        assert "[REDACTED]" in res["reason"]

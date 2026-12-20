@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from backend.aws.s3_service import S3StorageService
 from backend.config.settings import get_settings
 from backend.database.connection import init_db
-from backend.services.notification_service import _send_twilio_sms, send_telegram_alert
+from backend.services.notification_service import _send_twilio_sms, send_email_alert, send_telegram_alert
 from backend.services.weather_service import fetch_weather_observation
 
 
@@ -48,6 +48,11 @@ def check_config() -> int:
     print(f"TELEGRAM_BOT_TOKEN:          {_status(bool(cfg.telegram_bot_token))}")
     print(f"TELEGRAM_ADMIN_CHAT_ID:      {_status(bool(cfg.telegram_admin_chat_id))}")
     print(f"TELEGRAM_VOLUNTEER_CHAT_ID:  {_status(bool(cfg.telegram_volunteer_chat_id))}")
+    print(f"EMAIL_ENABLED:               {cfg.email_enabled}")
+    print(f"SMTP_HOST:                   {cfg.smtp_host}:{cfg.smtp_port} (tls={cfg.smtp_use_tls})")
+    print(f"SMTP_USERNAME:               {_status(bool(cfg.smtp_username))}")
+    print(f"SMTP_PASSWORD:               {_status(bool(cfg.smtp_password))}")
+    print(f"ADMIN_ALERT_EMAIL:           {_status(bool(cfg.admin_alert_email))}")
     print(f"AWS_REGION:                  {cfg.aws_region}")
     print(f"AWS_ENDPOINT_URL set?:       {_status(bool(cfg.aws_endpoint_url))}")
     print(f"AWS_S3_BUCKET:               {cfg.aws_s3_bucket}")
@@ -137,6 +142,29 @@ def check_telegram(chat_id: str | None, confirm: bool) -> int:
     return 0 if res.get("sent") else 1
 
 
+def check_email(email_to: str | None, confirm: bool) -> int:
+    cfg = get_settings()
+    if not cfg.email_enabled:
+        print("EMAIL: SKIPPED (EMAIL_ENABLED is false)")
+        return 0
+    target = email_to or cfg.admin_alert_email
+    if not (cfg.smtp_host and cfg.smtp_username and cfg.smtp_password and target):
+        print("EMAIL: FAILED (missing SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD, or recipient email)")
+        return 1
+    if not confirm:
+        print("EMAIL: CONFIG OK (dry-run; pass --confirm-email to send one test email)")
+        return 0
+    res = send_email_alert(
+        to_email=target,
+        subject="[FrostLink Smoke Test] Email Notification Integration",
+        message="This is a FrostLink smoke test confirming SMTP email alerts are working.",
+        settings=cfg,
+    )
+    reason = f" reason={res.get('reason')}" if res.get("reason") else ""
+    print(f"EMAIL ALERT: status={res.get('status')} sent={res.get('sent')}{reason}")
+    return 0 if res.get("sent") else 1
+
+
 def verify_twilio_auth() -> int:
     """Verify Twilio Standard API Key auth via read-only IncomingPhoneNumbers listing (no SMS)."""
     cfg = get_settings()
@@ -212,12 +240,23 @@ def main() -> int:
     parser.add_argument("--verify-telegram-auth", action="store_true", help="Read-only Telegram getMe check (no message sent)")
     parser.add_argument("--telegram-chat-id", type=str, default=None, help="Override target Telegram chat_id")
     parser.add_argument("--confirm-telegram", action="store_true", help="Explicitly authorize sending one real Telegram test message")
+    parser.add_argument("--email", action="store_true", help="Validate SMTP email config (dry-run by default)")
+    parser.add_argument("--email-to", type=str, default=None, help="Override recipient email address for smoke test")
+    parser.add_argument("--confirm-email", action="store_true", help="Explicitly authorize sending one real test email")
     parser.add_argument("--s3", action="store_true", help="Run synthetic S3 upload/get/presigned/cleanup smoke test")
     args = parser.parse_args()
 
     rc = 0
     if args.config or not any(
-        [args.openweather, args.twilio, args.verify_twilio_auth, args.telegram, args.verify_telegram_auth, args.s3]
+        [
+            args.openweather,
+            args.twilio,
+            args.verify_twilio_auth,
+            args.telegram,
+            args.verify_telegram_auth,
+            args.email,
+            args.s3,
+        ]
     ):
         rc |= check_config()
     if args.openweather:
@@ -230,6 +269,8 @@ def main() -> int:
         rc |= check_telegram(args.telegram_chat_id, args.confirm_telegram)
     if args.verify_telegram_auth:
         rc |= verify_telegram_auth()
+    if args.email:
+        rc |= check_email(args.email_to, args.confirm_email)
     if args.s3:
         rc |= check_s3()
     return rc

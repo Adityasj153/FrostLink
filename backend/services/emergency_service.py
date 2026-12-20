@@ -330,6 +330,7 @@ def assign_volunteer(
 
         vol_user = db.get(User, vol.user_id)
         vol_phone = vol_user.phone if vol_user else None
+        vol_email = vol_user.email if vol_user else None
         req_lat, req_lon = req.latitude, req.longitude
         priority_level = "CRITICAL" if req.priority_score >= 80 else "HIGH" if req.priority_score >= 60 else "MODERATE"
         payload = serialize_emergency(req)
@@ -342,6 +343,7 @@ def assign_volunteer(
     if notify_volunteer:
         notify_assigned_volunteer(
             volunteer_phone=vol_phone,
+            volunteer_email=vol_email,
             request_id=request_id,
             priority_level=priority_level,
             latitude=req_lat,
