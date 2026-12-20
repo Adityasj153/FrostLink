@@ -82,7 +82,7 @@ with tab_triage:
         recalculate_waiting_time=True,
         limit=100,
     )
-    volunteers = list_all_volunteers()
+    volunteers = list_all_volunteers(actor=actor)
     assignable_vols = [v for v in volunteers if v["availability_status"] != "OFFLINE"]
 
     if not emergencies:
@@ -197,7 +197,7 @@ with tab_inv:
 
 # ---------------- Tab 3: Volunteer Roster ----------------
 with tab_vols:
-    all_vols = list_all_volunteers()
+    all_vols = list_all_volunteers(actor=actor)
     if all_vols:
         st.dataframe(
             pd.DataFrame(
