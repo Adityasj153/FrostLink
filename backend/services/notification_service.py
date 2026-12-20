@@ -18,7 +18,9 @@ def _send_twilio_sms(to_number: str, message: str, cfg: Settings) -> dict[str, A
         )
         return {"sent": False, "status": "SKIPPED", "reason": "Twilio notifications are disabled."}
 
-    if not (cfg.twilio_account_sid and cfg.twilio_auth_token and cfg.twilio_from_number):
+    has_api_key = bool(cfg.twilio_api_key and cfg.twilio_api_secret)
+    has_auth_token = bool(cfg.twilio_auth_token)
+    if not (cfg.twilio_account_sid and cfg.twilio_from_number and (has_api_key or has_auth_token)):
         logger.warning(
             "Twilio credentials missing; skipping SMS send",
             extra={"event": "notification.unconfigured"},
@@ -35,7 +37,10 @@ def _send_twilio_sms(to_number: str, message: str, cfg: Settings) -> dict[str, A
     try:
         from twilio.rest import Client  # lazy import so tests/dev work cleanly without network
 
-        client = Client(cfg.twilio_account_sid, cfg.twilio_auth_token)
+        if has_api_key:
+            client = Client(cfg.twilio_api_key, cfg.twilio_api_secret, cfg.twilio_account_sid)
+        else:
+            client = Client(cfg.twilio_account_sid, cfg.twilio_auth_token)
         sms = client.messages.create(body=message, from_=cfg.twilio_from_number, to=to_number)
         logger.info(
             "SMS notification dispatched",
