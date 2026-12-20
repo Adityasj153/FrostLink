@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20  
 **Git Branch:** `backend`  
-**Milestone Completed:** Milestone H — Production Hardening (Zero-Cost AWS Staging Prep, `ap-south-1`)
+**Milestone Completed:** Milestone I — AWS Deployment Preparation (`ap-south-1`, zero AWS resources created)
 
 ---
 
