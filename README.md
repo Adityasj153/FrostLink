@@ -44,5 +44,6 @@ FrostLink connects citizens requiring winter emergency assistance with volunteer
 
 ## Status
 
-- **Backend**: Implemented under `backend/` and `ml/`.
-- **Frontend**: Streamlit pages under `pages/` are ready to consume the documented services in `docs/api_contract.md`.
+- **Backend**: Implemented under `backend/` and `ml/` (90% backend statement coverage).
+- **Frontend**: Streamlit entrypoint (`app.py`) and all five pages (`pages/1_Citizen.py` through `pages/5_Weather_Risk.py`) are integrated via `utils/backend_client.py`.
+- **Seeding**: `bootstrap_database()` only runs `seed_database()` when `APP_ENV=DEVELOPMENT` and `FROSTLINK_AUTO_SEED=true` are explicitly set.
