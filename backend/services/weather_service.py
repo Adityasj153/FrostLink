@@ -111,29 +111,56 @@ def fetch_weather_observation(
         resp.raise_for_status()
         payload = resp.json()
     except requests.RequestException as exc:
+        # Log exception type and HTTP status only — never log full URL (may contain appid).
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
         logger.error(
             "OpenWeather API request failed",
-            extra={"event": "weather.api_error", "error": str(exc)},
+            extra={
+                "event": "weather.api_error",
+                "error_type": type(exc).__name__,
+                "status_code": status_code,
+            },
         )
-        raise RuntimeError(f"Failed to retrieve weather data from OpenWeather API: {exc}") from exc
+        raise RuntimeError(
+            f"Failed to retrieve weather data from OpenWeather API ({type(exc).__name__})."
+        ) from exc
+    except ValueError as exc:
+        logger.error(
+            "OpenWeather API returned malformed JSON",
+            extra={"event": "weather.malformed_json"},
+        )
+        raise RuntimeError("OpenWeather API returned malformed JSON response.") from exc
 
-    main = payload.get("main") or {}
-    wind = payload.get("wind") or {}
-    weather_list = payload.get("weather") or [{}]
+    if not isinstance(payload, dict):
+        raise RuntimeError("OpenWeather API returned an unexpected response structure.")
+
+    main = payload.get("main")
+    if not isinstance(main, dict) or "temp" not in main:
+        raise RuntimeError("OpenWeather API response is missing required field 'main.temp'.")
+
+    wind = payload.get("wind") if isinstance(payload.get("wind"), dict) else {}
+    weather_raw = payload.get("weather")
+    weather_list = weather_raw if isinstance(weather_raw, list) and weather_raw and isinstance(weather_raw[0], dict) else [{}]
     obs_ts = payload.get("dt")
-    observed_at = (
-        datetime.fromtimestamp(int(obs_ts), tz=timezone.utc).isoformat()
-        if obs_ts
-        else utc_now().isoformat()
-    )
+    try:
+        observed_at = (
+            datetime.fromtimestamp(int(obs_ts), tz=timezone.utc).isoformat()
+            if obs_ts is not None
+            else utc_now().isoformat()
+        )
+        temp_c = float(main["temp"])
+        wind_ms = float(wind.get("speed", 0.0))
+        humidity_pct = float(main.get("humidity", 50.0))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("OpenWeather API response contained invalid numeric weather fields.") from exc
 
     observation = {
         "location_name": payload.get("name") or f"({lat:.2f}, {lon:.2f})",
         "latitude": lat,
         "longitude": lon,
-        "temperature_c": float(main["temp"]),
-        "wind_speed_ms": float(wind.get("speed", 0.0)),
-        "humidity_pct": float(main.get("humidity", 50.0)),
+        "temperature_c": temp_c,
+        "wind_speed_ms": wind_ms,
+        "humidity_pct": humidity_pct,
         "weather_condition": str(weather_list[0].get("description", "unknown")),
         "observed_at": observed_at,
         "data_source": "OBSERVED",
