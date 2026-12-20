@@ -62,7 +62,7 @@ if user["role"] == "CITIZEN":
 
 # Resolve volunteer profile (Admin can inspect any volunteer)
 if user["role"] == "ADMIN":
-    vols = list_all_volunteers()
+    vols = list_all_volunteers(actor=actor)
     if not vols:
         st.warning("No volunteer profiles exist yet.")
         render_footer()
