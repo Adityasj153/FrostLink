@@ -111,6 +111,8 @@ def render_home() -> None:
                 st.switch_page(shelters_page)
             if st.button("🌡️ Weather & ML Risk", use_container_width=True, key="go_wx"):
                 st.switch_page(weather_page)
+            if st.button("🔔 Notifications Inbox", use_container_width=True, key="go_ntf"):
+                st.switch_page(notifications_page)
         else:
             st.subheader("Sign In or Create Account")
             tab_login, tab_reg = st.tabs(["Sign In", "Register"])
@@ -176,8 +178,17 @@ volunteer_page = st.Page("pages/2_Volunteer.py", title="Volunteer", icon="🤝")
 admin_page = st.Page("pages/3_Admin.py", title="Admin", icon="🛡️")
 shelters_page = st.Page("pages/4_Shelters.py", title="Shelters", icon="🛏️")
 weather_page = st.Page("pages/5_Weather_Risk.py", title="Weather Risk", icon="🌡️")
+notifications_page = st.Page("pages/6_Notifications.py", title="Notifications", icon="🔔")
 
 pg = st.navigation(
-    [home_page, citizen_page, volunteer_page, admin_page, shelters_page, weather_page]
+    [
+        home_page,
+        citizen_page,
+        volunteer_page,
+        admin_page,
+        shelters_page,
+        weather_page,
+        notifications_page,
+    ]
 )
 pg.run()
