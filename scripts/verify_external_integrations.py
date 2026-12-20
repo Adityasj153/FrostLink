@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from backend.aws.s3_service import S3StorageService
 from backend.config.settings import get_settings
 from backend.database.connection import init_db
-from backend.services.notification_service import _send_twilio_sms
+from backend.services.notification_service import _send_twilio_sms, send_telegram_alert
 from backend.services.weather_service import fetch_weather_observation
 
 
@@ -44,6 +44,10 @@ def check_config() -> int:
     print(f"TWILIO_AUTH_TOKEN (legacy):  {_status(bool(cfg.twilio_auth_token))}")
     print(f"TWILIO_FROM_NUMBER:          {_status(bool(cfg.twilio_from_number))}")
     print(f"ADMIN_ALERT_PHONE:           {_status(bool(cfg.admin_alert_phone))}")
+    print(f"TELEGRAM_ENABLED:            {cfg.telegram_enabled}")
+    print(f"TELEGRAM_BOT_TOKEN:          {_status(bool(cfg.telegram_bot_token))}")
+    print(f"TELEGRAM_ADMIN_CHAT_ID:      {_status(bool(cfg.telegram_admin_chat_id))}")
+    print(f"TELEGRAM_VOLUNTEER_CHAT_ID:  {_status(bool(cfg.telegram_volunteer_chat_id))}")
     print(f"AWS_REGION:                  {cfg.aws_region}")
     print(f"AWS_ENDPOINT_URL set?:       {_status(bool(cfg.aws_endpoint_url))}")
     print(f"AWS_S3_BUCKET:               {cfg.aws_s3_bucket}")
@@ -82,7 +86,54 @@ def check_twilio(send_to: str | None, confirm_sms: bool) -> int:
         print(f"TWILIO: CONFIG OK ({mode}; dry-run; pass both --send-sms-to and --confirm-sms to send a real SMS)")
         return 0
     res = _send_twilio_sms(send_to, "[FrostLink Staging Smoke Test] Integration verification message.", cfg)
-    print(f"TWILIO SMS: status={res.get('status')} sent={res.get('sent')}")
+    reason = f" reason={res.get('reason')}" if res.get("reason") else ""
+    print(f"TWILIO SMS: status={res.get('status')} sent={res.get('sent')}{reason}")
+    return 0 if res.get("sent") else 1
+
+
+def verify_telegram_auth() -> int:
+    """Verify Telegram bot token via read-only getMe call (no message sent)."""
+    import requests
+
+    cfg = get_settings()
+    if not cfg.telegram_bot_token:
+        print("TELEGRAM AUTH: FAILED (missing TELEGRAM_BOT_TOKEN)")
+        return 1
+    try:
+        resp = requests.get(
+            f"{cfg.telegram_api_base_url}/bot{cfg.telegram_bot_token}/getMe",
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            print(f"TELEGRAM AUTH: REJECTED (http_status={resp.status_code})")
+            return 1
+        data = resp.json()
+        if not data.get("ok"):
+            print("TELEGRAM AUTH: FAILED (ok=false)")
+            return 1
+        username = (data.get("result") or {}).get("username", "unknown")
+        print(f"TELEGRAM AUTH: OK (bot=@{username}; no message sent)")
+        return 0
+    except requests.RequestException as exc:
+        print(f"TELEGRAM AUTH: NETWORK FAILURE ({type(exc).__name__})")
+        return 1
+
+
+def check_telegram(chat_id: str | None, confirm: bool) -> int:
+    cfg = get_settings()
+    if not cfg.telegram_enabled:
+        print("TELEGRAM: SKIPPED (TELEGRAM_ENABLED is false)")
+        return 0
+    target = chat_id or cfg.telegram_admin_chat_id
+    if not (cfg.telegram_bot_token and target):
+        print("TELEGRAM: FAILED (missing TELEGRAM_BOT_TOKEN or chat_id)")
+        return 1
+    if not confirm:
+        print("TELEGRAM: CONFIG OK (dry-run; pass --confirm-telegram to send one test message)")
+        return 0
+    res = send_telegram_alert("[FrostLink Smoke Test] Telegram Bot API integration is live!", chat_id=target, settings=cfg)
+    reason = f" reason={res.get('reason')}" if res.get("reason") else ""
+    print(f"TELEGRAM ALERT: status={res.get('status')} sent={res.get('sent')}{reason}")
     return 0 if res.get("sent") else 1
 
 
@@ -157,11 +208,17 @@ def main() -> int:
     parser.add_argument("--verify-twilio-auth", action="store_true", help="Read-only Twilio API Key check via incoming_phone_numbers (no SMS)")
     parser.add_argument("--send-sms-to", type=str, default=None, help="Authorized test destination number (E.164)")
     parser.add_argument("--confirm-sms", action="store_true", help="Explicitly authorize sending one real SMS")
+    parser.add_argument("--telegram", action="store_true", help="Validate Telegram Bot API config (dry-run by default)")
+    parser.add_argument("--verify-telegram-auth", action="store_true", help="Read-only Telegram getMe check (no message sent)")
+    parser.add_argument("--telegram-chat-id", type=str, default=None, help="Override target Telegram chat_id")
+    parser.add_argument("--confirm-telegram", action="store_true", help="Explicitly authorize sending one real Telegram test message")
     parser.add_argument("--s3", action="store_true", help="Run synthetic S3 upload/get/presigned/cleanup smoke test")
     args = parser.parse_args()
 
     rc = 0
-    if args.config or not any([args.openweather, args.twilio, args.verify_twilio_auth, args.s3]):
+    if args.config or not any(
+        [args.openweather, args.twilio, args.verify_twilio_auth, args.telegram, args.verify_telegram_auth, args.s3]
+    ):
         rc |= check_config()
     if args.openweather:
         rc |= check_openweather(args.lat, args.lon)
@@ -169,6 +226,10 @@ def main() -> int:
         rc |= check_twilio(args.send_sms_to, args.confirm_sms)
     if args.verify_twilio_auth:
         rc |= verify_twilio_auth()
+    if args.telegram:
+        rc |= check_telegram(args.telegram_chat_id, args.confirm_telegram)
+    if args.verify_telegram_auth:
+        rc |= verify_telegram_auth()
     if args.s3:
         rc |= check_s3()
     return rc

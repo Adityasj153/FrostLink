@@ -94,6 +94,13 @@ class Settings:
     twilio_from_number: str = ""
     admin_alert_phone: str = ""
 
+    # Telegram Bot API (zero-cost alert channel, no carrier/DLT restrictions)
+    telegram_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_admin_chat_id: str = ""
+    telegram_volunteer_chat_id: str = ""
+    telegram_api_base_url: str = "https://api.telegram.org"
+
     # AWS
     aws_region: str = "ap-south-1"
     aws_endpoint_url: str | None = None
@@ -221,6 +228,13 @@ def load_settings(env_override: dict[str, str] | None = None) -> Settings:
         twilio_auth_token=(env.get("TWILIO_AUTH_TOKEN") or "").strip(),
         twilio_from_number=(env.get("TWILIO_FROM_NUMBER") or "").strip(),
         admin_alert_phone=(env.get("ADMIN_ALERT_PHONE") or "").strip(),
+        telegram_enabled=_as_bool(env.get("TELEGRAM_ENABLED"), False),
+        telegram_bot_token=(env.get("TELEGRAM_BOT_TOKEN") or "").strip(),
+        telegram_admin_chat_id=(env.get("TELEGRAM_ADMIN_CHAT_ID") or "").strip(),
+        telegram_volunteer_chat_id=(env.get("TELEGRAM_VOLUNTEER_CHAT_ID") or "").strip(),
+        telegram_api_base_url=(
+            env.get("TELEGRAM_API_BASE_URL") or "https://api.telegram.org"
+        ).strip().rstrip("/"),
         aws_region=(env.get("AWS_REGION") or "ap-south-1").strip(),
         aws_endpoint_url=endpoint,
         aws_s3_bucket=(env.get("AWS_S3_BUCKET") or "frostlink-emergency-media-dev").strip(),
