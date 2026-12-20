@@ -47,3 +47,11 @@ FrostLink connects citizens requiring winter emergency assistance with volunteer
 - **Backend**: Implemented under `backend/` and `ml/` (90% backend statement coverage).
 - **Frontend**: Streamlit entrypoint (`app.py`) and all five pages (`pages/1_Citizen.py` through `pages/5_Weather_Risk.py`) are integrated via `utils/backend_client.py`.
 - **Seeding**: `bootstrap_database()` only runs `seed_database()` when `APP_ENV=DEVELOPMENT` and `FROSTLINK_AUTO_SEED=true` are explicitly set.
+
+## Live Demo
+
+Access FrostLink:
+https://frostlink-live.duckdns.org
+
+Note: The live demo is hosted on a single AWS EC2 instance.
+Availability may vary during maintenance or server downtime.
