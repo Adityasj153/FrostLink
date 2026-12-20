@@ -20,10 +20,22 @@ def test_notification_skipped_when_disabled():
 
 
 def test_notification_unconfigured_when_creds_missing():
-    cfg = load_settings({"APP_ENV": "TESTING", "TWILIO_ENABLED": "true"})
-    res = notify_administrator("ER-1", 92, "CRITICAL", settings=cfg)
-    assert res["sent"] is False
-    assert res["status"] == "UNCONFIGURED"
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "true",
+            "TWILIO_ACCOUNT_SID": "",
+            "TWILIO_API_KEY": "",
+            "TWILIO_API_SECRET": "",
+            "TWILIO_AUTH_TOKEN": "",
+            "TWILIO_FROM_NUMBER": "",
+        }
+    )
+    with patch("twilio.rest.Client") as mock_cls:
+        res = notify_administrator("ER-1", 92, "CRITICAL", settings=cfg)
+        assert res["sent"] is False
+        assert res["status"] == "UNCONFIGURED"
+        mock_cls.assert_not_called()
 
 
 def test_notification_skipped_when_recipient_missing():
@@ -68,3 +80,62 @@ def test_notification_success_and_provider_failure_mocked():
         assert failed["sent"] is False
         assert failed["status"] == "FAILED"
         assert "Twilio timeout" in failed["reason"]
+
+
+def test_notification_uses_api_key_auth_and_prefers_over_auth_token():
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "true",
+            "TWILIO_ACCOUNT_SID": "ACtest",
+            "TWILIO_API_KEY": "SKtest",
+            "TWILIO_API_SECRET": "secret",
+            "TWILIO_AUTH_TOKEN": "legacy_token",
+            "TWILIO_FROM_NUMBER": "+15550000001",
+        }
+    )
+    mock_client = MagicMock()
+    mock_client.messages.create.return_value = MagicMock(sid="SM_APIKEY")
+
+    with patch("twilio.rest.Client", return_value=mock_client) as mock_cls:
+        res = send_emergency_notification("+910000000001", "ER-3", "HIGH", "API key test", settings=cfg)
+        assert res["sent"] is True
+        assert res["sid"] == "SM_APIKEY"
+        mock_cls.assert_called_once_with("SKtest", "secret", "ACtest")
+
+
+def test_notification_incomplete_api_key_without_auth_token_unconfigured():
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "true",
+            "TWILIO_ACCOUNT_SID": "ACtest",
+            "TWILIO_API_KEY": "SKtest",
+            "TWILIO_API_SECRET": "",
+            "TWILIO_AUTH_TOKEN": "",
+            "TWILIO_FROM_NUMBER": "+15550000001",
+        }
+    )
+    with patch("twilio.rest.Client") as mock_cls:
+        res = send_emergency_notification("+910000000001", "ER-4", "HIGH", "Incomplete key", settings=cfg)
+        assert res["sent"] is False
+        assert res["status"] == "UNCONFIGURED"
+        mock_cls.assert_not_called()
+
+
+def test_notification_disabled_never_initializes_client():
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "false",
+            "TWILIO_ACCOUNT_SID": "ACtest",
+            "TWILIO_API_KEY": "SKtest",
+            "TWILIO_API_SECRET": "secret",
+            "TWILIO_FROM_NUMBER": "+15550000001",
+        }
+    )
+    with patch("twilio.rest.Client") as mock_cls:
+        res = send_emergency_notification("+910000000001", "ER-5", "LOW", "Disabled", settings=cfg)
+        assert res["sent"] is False
+        assert res["status"] == "SKIPPED"
+        mock_cls.assert_not_called()
