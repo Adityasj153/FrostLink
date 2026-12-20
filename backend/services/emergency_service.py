@@ -24,7 +24,12 @@ from backend.database.models import (
     Volunteer,
 )
 from backend.intelligence.priority_engine import calculate_priority_score
-from backend.services.notification_service import notify_administrator, notify_assigned_volunteer
+from backend.services.notification_service import (
+    create_in_app_notification,
+    notify_administrator,
+    notify_admins_in_app,
+    notify_assigned_volunteer,
+)
 from backend.services.shelter_service import has_nearby_available_shelter
 from backend.utils.geo_utils import validate_coordinates
 from backend.utils.helpers import (
@@ -143,6 +148,30 @@ def create_emergency(
                 f"vulnerable={vulnerable_person}, priority={priority['priority_score']})."
             ),
         )
+        p_level = priority["priority_level"]
+        in_app_level = "CRITICAL" if p_level == "CRITICAL" else "WARNING" if p_level == "HIGH" else "INFO"
+        create_in_app_notification(
+            user_id=citizen_id,
+            request_id=req.id,
+            title=f"Request Received ({req.id})",
+            message=(
+                f"Your emergency request was submitted with priority {priority['priority_score']}/100 "
+                f"({p_level}). A coordinator will assign help shortly."
+            ),
+            level="INFO",
+            session=db,
+        )
+        if notify_admin:
+            notify_admins_in_app(
+                request_id=req.id,
+                title=f"New {p_level} Emergency ({req.id})",
+                message=(
+                    f"Priority {priority['priority_score']}/100 • {people_count} person(s) "
+                    f"at ({lat:.4f}, {lon:.4f}). Open Admin Command to assign a volunteer."
+                ),
+                level=in_app_level,
+                session=db,
+            )
         db.flush()
 
         payload = serialize_emergency(req)
@@ -220,15 +249,14 @@ def list_emergencies(
     with session_scope(session) as db:
         stmt = select(EmergencyRequest)
 
-        if actor is not None:
-            ensure_role(actor, {UserRole.ADMIN, UserRole.CITIZEN, UserRole.VOLUNTEER})
-            if actor.role == UserRole.CITIZEN:
-                stmt = stmt.where(EmergencyRequest.citizen_id == actor.id)
-            elif actor.role == UserRole.VOLUNTEER:
-                vol_profile = _get_volunteer_for_user(db, actor)
-                if vol_profile is None:
-                    return []
-                stmt = stmt.where(EmergencyRequest.assigned_volunteer_id == vol_profile.id)
+        ensure_role(actor, {UserRole.ADMIN, UserRole.CITIZEN, UserRole.VOLUNTEER})
+        if actor.role == UserRole.CITIZEN:
+            stmt = stmt.where(EmergencyRequest.citizen_id == actor.id)
+        elif actor.role == UserRole.VOLUNTEER:
+            vol_profile = _get_volunteer_for_user(db, actor)
+            if vol_profile is None:
+                return []
+            stmt = stmt.where(EmergencyRequest.assigned_volunteer_id == vol_profile.id)
 
         if status_filter is not None:
             stmt = stmt.where(EmergencyRequest.status == status_filter)
@@ -327,12 +355,33 @@ def assign_volunteer(
             new_status=EmergencyStatus.ASSIGNED.value,
             description=f"Assigned volunteer {volunteer_id} by coordinator.",
         )
+        priority_level = "CRITICAL" if req.priority_score >= 80 else "HIGH" if req.priority_score >= 60 else "MODERATE"
+        if notify_volunteer:
+            create_in_app_notification(
+                user_id=vol.user_id,
+                request_id=req.id,
+                title=f"Assigned Mission ({req.id})",
+                message=(
+                    f"You were assigned to a {priority_level} emergency at "
+                    f"({req.latitude:.4f}, {req.longitude:.4f}). Open Volunteer Hub to update progress."
+                ),
+                level="CRITICAL" if priority_level == "CRITICAL" else "WARNING",
+                session=db,
+            )
+        create_in_app_notification(
+            user_id=req.citizen_id,
+            request_id=req.id,
+            title=f"Help Assigned ({req.id})",
+            message=f"Volunteer {volunteer_id} has been assigned to your request.",
+            level="INFO",
+            session=db,
+        )
         db.flush()
 
         vol_user = db.get(User, vol.user_id)
         vol_phone = vol_user.phone if vol_user else None
+        vol_email = vol_user.email if vol_user else None
         req_lat, req_lon = req.latitude, req.longitude
-        priority_level = "CRITICAL" if req.priority_score >= 80 else "HIGH" if req.priority_score >= 60 else "MODERATE"
         payload = serialize_emergency(req)
 
     logger.info(
@@ -343,6 +392,7 @@ def assign_volunteer(
     if notify_volunteer:
         notify_assigned_volunteer(
             volunteer_phone=vol_phone,
+            volunteer_email=vol_email,
             request_id=request_id,
             priority_level=priority_level,
             latitude=req_lat,
@@ -397,6 +447,15 @@ def update_emergency_status(
             previous_status=previous.value,
             new_status=target.value,
             description=note.strip() or f"Status transitioned from {previous.value} to {target.value}.",
+        )
+        status_note = f" Note: {note.strip()}" if note.strip() else ""
+        create_in_app_notification(
+            user_id=req.citizen_id,
+            request_id=req.id,
+            title=f"Status Updated ({req.id})",
+            message=f"Your request moved from {previous.value} to {target.value}.{status_note}",
+            level="INFO" if target == EmergencyStatus.RESOLVED else "WARNING",
+            session=db,
         )
         db.flush()
 

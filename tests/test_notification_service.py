@@ -6,8 +6,14 @@ from unittest.mock import MagicMock, patch
 
 from backend.config.settings import load_settings
 from backend.services.notification_service import (
+    create_in_app_notification,
+    get_unread_notification_count,
+    list_notifications_for_user,
+    mark_all_notifications_read,
+    mark_notification_read,
     notify_administrator,
     notify_assigned_volunteer,
+    send_email_alert,
     send_emergency_notification,
 )
 
@@ -20,10 +26,22 @@ def test_notification_skipped_when_disabled():
 
 
 def test_notification_unconfigured_when_creds_missing():
-    cfg = load_settings({"APP_ENV": "TESTING", "TWILIO_ENABLED": "true"})
-    res = notify_administrator("ER-1", 92, "CRITICAL", settings=cfg)
-    assert res["sent"] is False
-    assert res["status"] == "UNCONFIGURED"
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "true",
+            "TWILIO_ACCOUNT_SID": "",
+            "TWILIO_API_KEY": "",
+            "TWILIO_API_SECRET": "",
+            "TWILIO_AUTH_TOKEN": "",
+            "TWILIO_FROM_NUMBER": "",
+        }
+    )
+    with patch("twilio.rest.Client") as mock_cls:
+        res = notify_administrator("ER-1", 92, "CRITICAL", settings=cfg)
+        assert res["sent"] is False
+        assert res["status"] == "UNCONFIGURED"
+        mock_cls.assert_not_called()
 
 
 def test_notification_skipped_when_recipient_missing():
@@ -68,3 +86,218 @@ def test_notification_success_and_provider_failure_mocked():
         assert failed["sent"] is False
         assert failed["status"] == "FAILED"
         assert "Twilio timeout" in failed["reason"]
+
+
+def test_notification_uses_api_key_auth_and_prefers_over_auth_token():
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "true",
+            "TWILIO_ACCOUNT_SID": "ACtest",
+            "TWILIO_API_KEY": "SKtest",
+            "TWILIO_API_SECRET": "secret",
+            "TWILIO_AUTH_TOKEN": "legacy_token",
+            "TWILIO_FROM_NUMBER": "+15550000001",
+        }
+    )
+    mock_client = MagicMock()
+    mock_client.messages.create.return_value = MagicMock(sid="SM_APIKEY")
+
+    with patch("twilio.rest.Client", return_value=mock_client) as mock_cls:
+        res = send_emergency_notification("+910000000001", "ER-3", "HIGH", "API key test", settings=cfg)
+        assert res["sent"] is True
+        assert res["sid"] == "SM_APIKEY"
+        mock_cls.assert_called_once_with("SKtest", "secret", "ACtest")
+
+
+def test_notification_incomplete_api_key_without_auth_token_unconfigured():
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "true",
+            "TWILIO_ACCOUNT_SID": "ACtest",
+            "TWILIO_API_KEY": "SKtest",
+            "TWILIO_API_SECRET": "",
+            "TWILIO_AUTH_TOKEN": "",
+            "TWILIO_FROM_NUMBER": "+15550000001",
+        }
+    )
+    with patch("twilio.rest.Client") as mock_cls:
+        res = send_emergency_notification("+910000000001", "ER-4", "HIGH", "Incomplete key", settings=cfg)
+        assert res["sent"] is False
+        assert res["status"] == "UNCONFIGURED"
+        mock_cls.assert_not_called()
+
+
+def test_notification_disabled_never_initializes_client():
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "false",
+            "TWILIO_ACCOUNT_SID": "ACtest",
+            "TWILIO_API_KEY": "SKtest",
+            "TWILIO_API_SECRET": "secret",
+            "TWILIO_FROM_NUMBER": "+15550000001",
+        }
+    )
+    with patch("twilio.rest.Client") as mock_cls:
+        res = send_emergency_notification("+910000000001", "ER-5", "LOW", "Disabled", settings=cfg)
+        assert res["sent"] is False
+        assert res["status"] == "SKIPPED"
+        mock_cls.assert_not_called()
+
+
+def test_email_disabled_and_unconfigured():
+    cfg_off = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "EMAIL_ENABLED": "false",
+            "SMTP_USERNAME": "bot@example.com",
+            "SMTP_PASSWORD": "secret",
+        }
+    )
+    with patch("backend.services.notification_service.smtplib.SMTP") as mock_smtp:
+        res = send_email_alert("admin@example.com", "Subj", "Body", settings=cfg_off)
+        assert res["sent"] is False
+        assert res["status"] == "SKIPPED"
+        mock_smtp.assert_not_called()
+
+    cfg_missing = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "EMAIL_ENABLED": "true",
+            "SMTP_USERNAME": "",
+            "SMTP_PASSWORD": "",
+        }
+    )
+    res2 = send_email_alert("admin@example.com", "Subj", "Body", settings=cfg_missing)
+    assert res2["sent"] is False
+    assert res2["status"] == "UNCONFIGURED"
+
+
+def test_email_volunteer_dispatch_success_and_map_link():
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "TWILIO_ENABLED": "false",
+            "EMAIL_ENABLED": "true",
+            "SMTP_HOST": "smtp.gmail.com",
+            "SMTP_PORT": "587",
+            "SMTP_USE_TLS": "true",
+            "SMTP_USERNAME": "frostlink@example.com",
+            "SMTP_PASSWORD": "app-password-secret",
+        }
+    )
+    mock_server = MagicMock()
+    mock_ctx = MagicMock()
+    mock_ctx.__enter__.return_value = mock_server
+
+    with patch("backend.services.notification_service.smtplib.SMTP", return_value=mock_ctx) as mock_smtp:
+        res = notify_assigned_volunteer(
+            volunteer_phone=None,
+            volunteer_email="vol1@example.com",
+            request_id="ER-55",
+            priority_level="CRITICAL",
+            latitude=28.6139,
+            longitude=77.2090,
+            settings=cfg,
+        )
+        assert res["sent"] is True
+        assert res["status"] == "SENT"
+        assert res["channels"]["email"]["status"] == "SENT"
+        mock_smtp.assert_called_once_with("smtp.gmail.com", 587, timeout=12)
+        mock_server.starttls.assert_called_once()
+        mock_server.login.assert_called_once_with("frostlink@example.com", "app-password-secret")
+        sent_msg = mock_server.send_message.call_args.args[0]
+        assert sent_msg["To"] == "vol1@example.com"
+        assert "ER-55" in sent_msg["Subject"]
+        assert "openstreetmap.org" in sent_msg.get_content()
+
+
+def test_email_failure_redacts_smtp_password():
+    secret_pw = "MY_SUPER_SECRET_APP_PW"
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "EMAIL_ENABLED": "true",
+            "SMTP_USERNAME": "frostlink@example.com",
+            "SMTP_PASSWORD": secret_pw,
+        }
+    )
+    mock_server = MagicMock()
+    mock_server.login.side_effect = RuntimeError(f"Auth rejected for {secret_pw}")
+    mock_ctx = MagicMock()
+    mock_ctx.__enter__.return_value = mock_server
+
+    with patch("backend.services.notification_service.smtplib.SMTP", return_value=mock_ctx):
+        res = send_email_alert("admin@example.com", "Test", "Body", settings=cfg)
+        assert res["sent"] is False
+        assert res["status"] == "FAILED"
+        assert secret_pw not in res["reason"]
+        assert "[REDACTED]" in res["reason"]
+
+
+def test_in_app_notifications_lifecycle_and_ownership(db_session):
+    import pytest
+
+    from backend.authentication.auth_service import register_user
+    from backend.database.models import User
+    from backend.services.emergency_service import (
+        assign_volunteer,
+        create_emergency,
+        update_emergency_status,
+    )
+    from backend.services.volunteer_service import register_volunteer
+
+    admin_dict = register_user("Admin User", "adm_ntf@test.local", "AdminPass!123", role="ADMIN", session=db_session)
+    cit_dict = register_user("Citizen User", "cit_ntf@test.local", "CitizenPass!123", role="CITIZEN", session=db_session)
+    vol_u_dict = register_user("Vol User", "vol_ntf@test.local", "VolPass!123", role="VOLUNTEER", session=db_session)
+    vol = register_volunteer(vol_u_dict["id"], 28.61, 77.21, skills=["first_aid"], session=db_session)
+
+    admin = db_session.get(User, admin_dict["id"])
+    vol_actor = db_session.get(User, vol_u_dict["id"])
+
+    # 1. Citizen creates emergency -> Citizen + Admin get in-app alerts
+    req = create_emergency(
+        citizen_id=cit_dict["id"],
+        latitude=28.6139,
+        longitude=77.2090,
+        description="Elderly person stranded near metro gate in freezing fog.",
+        people_count=2,
+        severity=5,
+        vulnerable_person=True,
+        notify_admin=True,
+        session=db_session,
+    )
+    assert get_unread_notification_count(admin_dict["id"], session=db_session) == 1
+    assert get_unread_notification_count(cit_dict["id"], session=db_session) == 1
+    admin_ntf = list_notifications_for_user(admin_dict["id"], session=db_session)[0]
+    assert admin_ntf["level"] == "CRITICAL"
+    assert admin_ntf["request_id"] == req["id"]
+
+    # Ownership check: citizen cannot mark admin's notification as read
+    with pytest.raises(PermissionError):
+        mark_notification_read(admin_ntf["id"], cit_dict["id"], session=db_session)
+
+    # Admin marks read
+    mark_notification_read(admin_ntf["id"], admin_dict["id"], session=db_session)
+    assert get_unread_notification_count(admin_dict["id"], session=db_session) == 0
+
+    # 2. Admin assigns volunteer -> Volunteer + Citizen get alerts
+    assign_volunteer(req["id"], vol["id"], actor=admin, notify_volunteer=True, session=db_session)
+    assert get_unread_notification_count(vol_u_dict["id"], session=db_session) == 1
+    assert get_unread_notification_count(cit_dict["id"], session=db_session) == 2
+
+    # 3. Volunteer updates status -> Citizen gets alert
+    update_emergency_status(req["id"], "IN_PROGRESS", actor=vol_actor, note="En route now", session=db_session)
+    assert get_unread_notification_count(cit_dict["id"], session=db_session) == 3
+
+    # Mark all read for citizen
+    marked = mark_all_notifications_read(cit_dict["id"], session=db_session)
+    assert marked == 3
+    assert get_unread_notification_count(cit_dict["id"], session=db_session) == 0
+
+    # Direct helper works cleanly too
+    custom = create_in_app_notification(admin_dict["id"], "Low Stock", "Blankets low", level="WARNING", session=db_session)
+    assert custom["level"] == "WARNING"
+    assert get_unread_notification_count(admin_dict["id"], session=db_session) == 1

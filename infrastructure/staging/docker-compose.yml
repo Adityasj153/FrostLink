@@ -1,0 +1,82 @@
+# Single-EC2 Zero-Out-Of-Pocket Staging Compose (ap-south-1)
+# - PostgreSQL is NEVER exposed to the public internet (internal bridge network only).
+# - All secrets come from the host .env file (never hardcoded here).
+# - On EC2, rely on an attached IAM Instance Role for private S3 & CloudWatch Logs (no static keys).
+# - Run with: docker-compose -f infrastructure/staging/docker-compose.yml up -d --build
+#
+# Required host .env keys for staging:
+#   APP_ENV=PRODUCTION
+#   POSTGRES_DB=frostlink
+#   POSTGRES_USER=frostlink_user
+#   POSTGRES_PASSWORD=<strong-random-password>
+#   DATABASE_URL=postgresql+psycopg://frostlink_user:<strong-random-password>@postgres:5432/frostlink
+#   AUTH_SECRET_KEY=<>=32-char random secret>
+#   FROSTLINK_AUTO_SEED=false
+#   AWS_REGION=ap-south-1
+#   AWS_S3_BUCKET=<private-staging-bucket>
+#   OPENWEATHER_API_KEY=<key>
+#   TWILIO_ENABLED=false
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: frostlink-staging-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-frostlink}
+      POSTGRES_USER: ${POSTGRES_USER:-frostlink_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    volumes:
+      - frostlink_staging_pg_data:/var/lib/postgresql/data
+      - ../../backend/database/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/001_initial_schema.sql:ro
+    networks:
+      - frostlink_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-frostlink_user} -d $${POSTGRES_DB:-frostlink}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    container_name: frostlink-staging-app
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    environment:
+      APP_ENV: PRODUCTION
+      FROSTLINK_AUTO_SEED: "false"
+      AWS_ENDPOINT_URL: ""
+    ports:
+      # Bind to localhost by default; terminate TLS via reverse proxy or access via SSM port-forwarding.
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - frostlink_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  frostlink_staging_pg_data:
+
+networks:
+  frostlink_internal:
+    driver: bridge

@@ -85,3 +85,83 @@ def test_weather_service_caches_and_handles_failure(db_session):
         sim = get_weather_risk(10.0, 70.0, allow_simulated_fallback=True, settings=cfg, session=db_session)
         assert sim["observation"]["data_source"] == "SIMULATED"
         assert "warning" in sim
+
+
+def test_weather_service_handles_malformed_and_incomplete_responses(db_session):
+    cfg = load_settings(
+        {
+            "APP_ENV": "TESTING",
+            "OPENWEATHER_API_KEY": "dummy-key",
+            "WEATHER_CACHE_TTL_SECONDS": "600",
+        }
+    )
+
+    # 1. Malformed JSON
+    bad_json = MagicMock()
+    bad_json.raise_for_status.return_value = None
+    bad_json.json.side_effect = ValueError("No JSON")
+    with patch("backend.services.weather_service.requests.get", return_value=bad_json):
+        with pytest.raises(RuntimeError, match="malformed JSON"):
+            get_weather_risk(21.0, 72.0, allow_simulated_fallback=False, settings=cfg, session=db_session)
+
+    # 2. Missing required field main.temp
+    missing_temp = MagicMock()
+    missing_temp.raise_for_status.return_value = None
+    missing_temp.json.return_value = {"name": "Broken", "main": {"humidity": 60}}
+    with patch("backend.services.weather_service.requests.get", return_value=missing_temp):
+        with pytest.raises(RuntimeError, match="main.temp"):
+            get_weather_risk(22.0, 73.0, allow_simulated_fallback=False, settings=cfg, session=db_session)
+
+    # 3. Invalid numeric value
+    bad_num = MagicMock()
+    bad_num.raise_for_status.return_value = None
+    bad_num.json.return_value = {"name": "BadNum", "main": {"temp": "not-a-number"}}
+    with patch("backend.services.weather_service.requests.get", return_value=bad_num):
+        with pytest.raises(RuntimeError, match="invalid numeric"):
+            get_weather_risk(23.0, 74.0, allow_simulated_fallback=False, settings=cfg, session=db_session)
+
+
+def test_production_config_validation():
+    # Rejects SQLite in PRODUCTION
+    with pytest.raises(ValueError, match="PostgreSQL"):
+        load_settings(
+            {
+                "APP_ENV": "PRODUCTION",
+                "DATABASE_URL": "sqlite:///./prod.db",
+                "AUTH_SECRET_KEY": "a" * 40,
+                "AWS_ENDPOINT_URL": "",
+            }
+        )
+
+    # Rejects weak AUTH_SECRET_KEY
+    with pytest.raises(ValueError, match="AUTH_SECRET_KEY"):
+        load_settings(
+            {
+                "APP_ENV": "PRODUCTION",
+                "DATABASE_URL": "postgresql+psycopg://u:p@postgres:5432/frostlink",
+                "AUTH_SECRET_KEY": "short",
+                "AWS_ENDPOINT_URL": "",
+            }
+        )
+
+    # Rejects LocalStack endpoint in PRODUCTION
+    with pytest.raises(ValueError, match="LocalStack"):
+        load_settings(
+            {
+                "APP_ENV": "PRODUCTION",
+                "DATABASE_URL": "postgresql+psycopg://u:p@postgres:5432/frostlink",
+                "AUTH_SECRET_KEY": "a" * 40,
+                "AWS_ENDPOINT_URL": "http://localhost:4566",
+            }
+        )
+
+    # Accepts single-EC2 internal Docker Compose Postgres hostname
+    valid = load_settings(
+        {
+            "APP_ENV": "PRODUCTION",
+            "DATABASE_URL": "postgresql+psycopg://u:p@postgres:5432/frostlink",
+            "AUTH_SECRET_KEY": "a" * 40,
+            "AWS_ENDPOINT_URL": "",
+        }
+    )
+    assert valid.is_production is True
