@@ -1,8 +1,8 @@
 # FrostLink Backend — Implementation Status & Coverage Report
 
-**Date:** 2026-12-19  
-**Git Branch:** `backend` (base commit `4cfd69b`)  
-**Milestone Completed:** Milestone B — Live PostgreSQL Verification & Service Test Hardening
+**Date:** 2026-12-20  
+**Git Branch:** `backend`  
+**Milestone Completed:** Milestone H — Production Hardening (Zero-Cost AWS Staging Prep, `ap-south-1`)
 
 ---
 
