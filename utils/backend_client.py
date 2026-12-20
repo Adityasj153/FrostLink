@@ -6,6 +6,7 @@ authentication, RBAC actor lookup, and backend dict mapping stay in one place.
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import streamlit as st
@@ -17,8 +18,10 @@ from backend.authentication.auth_service import (
     get_current_user,
     register_user,
 )
+from backend.authentication.permissions import ensure_role
+from backend.config.settings import get_settings
 from backend.database.connection import check_db_health, init_db, session_scope
-from backend.database.models import InventoryItemType, User, Volunteer
+from backend.database.models import InventoryItemType, User, UserRole, Volunteer
 from backend.database.seed import seed_database
 from backend.services.analytics_service import get_dashboard_analytics
 from backend.services.emergency_service import (
@@ -69,18 +72,16 @@ LOCATION_PRESETS: dict[str, tuple[float, float]] = {
 
 INVENTORY_TYPES: list[str] = [item.value for item in InventoryItemType]
 
-SYNTHETIC_DEMO_ACCOUNTS: list[dict[str, str]] = [
-    {"role": "ADMIN", "email": "admin@frostlink.local", "password": "AdminDemo!2026"},
-    {"role": "VOLUNTEER", "email": "vol1@frostlink.local", "password": "VolunteerDemo!2026"},
-    {"role": "CITIZEN", "email": "citizen1@frostlink.local", "password": "CitizenDemo!2026"},
-]
-
 
 @st.cache_resource(show_spinner=False)
 def bootstrap_database() -> dict[str, Any]:
-    """Initialize schema and idempotently seed synthetic dev accounts once."""
+    """Initialize schema and optionally seed synthetic dev data when explicitly enabled."""
     init_db()
-    seed_counts = seed_database()
+    settings = get_settings()
+    auto_seed = os.getenv("FROSTLINK_AUTO_SEED", "false").strip().lower() in {"1", "true", "yes"}
+    seed_counts: dict[str, int] | None = None
+    if settings.is_development and auto_seed:
+        seed_counts = seed_database()
     health = check_db_health()
     return {"health": health, "seed_counts": seed_counts}
 
@@ -150,8 +151,9 @@ def get_session_actor() -> User | None:
 
 # ---------- Volunteers Helper (Supplements volunteer_service) ----------
 
-def list_all_volunteers() -> list[dict[str, Any]]:
-    """Return all volunteer profiles enriched with user name, email, and phone."""
+def list_all_volunteers(actor: User | None = None) -> list[dict[str, Any]]:
+    """Return all volunteer profiles enriched with user name, email, and phone (requires ADMIN or VOLUNTEER)."""
+    ensure_role(actor, {UserRole.ADMIN, UserRole.VOLUNTEER})
     bootstrap_database()
     with session_scope() as db:
         rows = db.execute(
@@ -248,7 +250,6 @@ __all__ = [
     "DEFAULT_CENTER",
     "INVENTORY_TYPES",
     "LOCATION_PRESETS",
-    "SYNTHETIC_DEMO_ACCOUNTS",
     "assign_volunteer",
     "bootstrap_database",
     "create_emergency",
