@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     request_id VARCHAR(32) REFERENCES emergency_requests(id) ON DELETE SET NULL,
     title VARCHAR(160) NOT NULL,
     message TEXT NOT NULL,
-    level VARCHAR(24) NOT NULL DEFAULT 'INFO',
+    level VARCHAR(24) NOT NULL DEFAULT 'INFO' CHECK (level IN ('INFO', 'WARNING', 'CRITICAL')),
     channel VARCHAR(24) NOT NULL DEFAULT 'IN_APP',
     delivery_status VARCHAR(24) NOT NULL DEFAULT 'DELIVERED',
     is_read BOOLEAN NOT NULL DEFAULT FALSE,

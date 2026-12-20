@@ -14,6 +14,7 @@ services:
     volumes:
       - frostlink_pg_data:/var/lib/postgresql/data
       - ../../backend/database/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/001_initial_schema.sql:ro
+      - ../../backend/database/migrations/002_notifications.sql:/docker-entrypoint-initdb.d/002_notifications.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U frostlink_user -d frostlink"]
       interval: 5s

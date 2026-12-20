@@ -29,6 +29,7 @@ services:
     volumes:
       - frostlink_staging_pg_data:/var/lib/postgresql/data
       - ../../backend/database/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/001_initial_schema.sql:ro
+      - ../../backend/database/migrations/002_notifications.sql:/docker-entrypoint-initdb.d/002_notifications.sql:ro
     networks:
       - frostlink_internal
     healthcheck:

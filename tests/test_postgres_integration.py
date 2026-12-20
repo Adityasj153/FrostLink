@@ -70,6 +70,7 @@ def test_postgres_migration_tables_exist(pg_engine):
         "inventory",
         "emergency_activity_log",
         "weather_observation_cache",
+        "notifications",
     }
     inspector = inspect(pg_engine)
     actual = set(inspector.get_table_names(schema="public"))
