@@ -220,15 +220,14 @@ def list_emergencies(
     with session_scope(session) as db:
         stmt = select(EmergencyRequest)
 
-        if actor is not None:
-            ensure_role(actor, {UserRole.ADMIN, UserRole.CITIZEN, UserRole.VOLUNTEER})
-            if actor.role == UserRole.CITIZEN:
-                stmt = stmt.where(EmergencyRequest.citizen_id == actor.id)
-            elif actor.role == UserRole.VOLUNTEER:
-                vol_profile = _get_volunteer_for_user(db, actor)
-                if vol_profile is None:
-                    return []
-                stmt = stmt.where(EmergencyRequest.assigned_volunteer_id == vol_profile.id)
+        ensure_role(actor, {UserRole.ADMIN, UserRole.CITIZEN, UserRole.VOLUNTEER})
+        if actor.role == UserRole.CITIZEN:
+            stmt = stmt.where(EmergencyRequest.citizen_id == actor.id)
+        elif actor.role == UserRole.VOLUNTEER:
+            vol_profile = _get_volunteer_for_user(db, actor)
+            if vol_profile is None:
+                return []
+            stmt = stmt.where(EmergencyRequest.assigned_volunteer_id == vol_profile.id)
 
         if status_filter is not None:
             stmt = stmt.where(EmergencyRequest.status == status_filter)
